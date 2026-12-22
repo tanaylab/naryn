@@ -3,7 +3,9 @@
 
 bool EMRLogicalTrack::serialize(const char* filename){
     BufferedFile bf;
-    if (bf.open(filename, "w", true))
+    // staged and renamed into place: opening the file itself for writing would empty it before the
+    // lock is taken, for a reader to find
+    if (bf.open(filename, "w", false, true))
         verror("Failed to open file %s: %s", filename, strerror(errno));
 
     vdebug("Creating logical track at: %s ", filename); 
@@ -18,23 +20,28 @@ bool EMRLogicalTrack::serialize(const char* filename){
         bf.write(this->values.data(), sizeof(int) * this->values.size());
     }
 
-    if (bf.error())
-        verror("Error while writing file %s: %s\n", bf.file_name().c_str(),
-               strerror(errno));
+    if (bf.error()) {
+        int write_errno = errno;
+        bf.discard();
+        verror("Error while writing file %s: %s\n", filename, strerror(write_errno));
+    }
 
-    // release lock
-    bf.close();
+    if (bf.close())
+        verror("Failed to commit file %s: %s", filename, strerror(errno));
 
     return (true);
 }
 
-EMRLogicalTrack EMRLogicalTrack::unserialize(const char* filename){
+bool EMRLogicalTrack::unserialize(const char* filename, EMRLogicalTrack &ltrack){
     BufferedFile bf;
+
+    ltrack = EMRLogicalTrack();
+
     if (bf.open(filename, "r", true)) {
-        if (errno != ENOENT) {
-            verror("Failed to open file %s for reading: %s", filename,
-                   strerror(errno));
-        }        
+        if (errno == ENOENT)
+            return false;
+        verror("Failed to open file %s for reading: %s", filename,
+               strerror(errno));
     }
 
     struct stat fs;
@@ -64,22 +71,16 @@ EMRLogicalTrack EMRLogicalTrack::unserialize(const char* filename){
                     values.clear();
                     values.resize(num_vals);
                     bf.read(values.data(), sizeof(int) * num_vals);
-                    return (EMRLogicalTrack(source, values));
+                    ltrack = EMRLogicalTrack(source, values);
                 } else {
-                    return (EMRLogicalTrack(source));
-                }                                    
-                buf.clear();
+                    ltrack = EMRLogicalTrack(source);
+                }
+                break;
             }
         }
-
-        if (c != EOF) {
-            return (EMRLogicalTrack());
-        }        
     }
 
-    bf.close();
-
-    return (EMRLogicalTrack());
+    return true;
 }
 
 SEXP EMRLogicalTrack::vtrack() const{

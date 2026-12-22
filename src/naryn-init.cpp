@@ -57,8 +57,10 @@ extern SEXP emr_track_ids(SEXP, SEXP);
 extern SEXP emr_track_unique(SEXP, SEXP);
 extern SEXP emr_track_percentile(SEXP, SEXP, SEXP, SEXP);
 extern SEXP emr_get_tracks_attrs(SEXP, SEXP, SEXP);
-extern SEXP emr_set_track_attr(SEXP, SEXP, SEXP, SEXP, SEXP);
-extern SEXP update_tracks_attrs_file(SEXP, SEXP);
+extern SEXP emr_set_track_attr(SEXP, SEXP, SEXP, SEXP);
+extern SEXP emr_lock_file(SEXP);
+extern SEXP emr_unlock_file(SEXP);
+extern SEXP emr_replace_file(SEXP, SEXP);
 extern SEXP emr_track_dbs(SEXP, SEXP);
 extern SEXP emr_track_db(SEXP, SEXP);
 extern SEXP emr_track_create(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP,
@@ -121,8 +123,10 @@ static const R_CallMethodDef CallEntries[] = {
     {"emr_track_unique", (DL_FUNC) &emr_track_unique, 2},
     {"emr_track_percentile", (DL_FUNC) &emr_track_percentile, 4},
     {"emr_get_tracks_attrs", (DL_FUNC) &emr_get_tracks_attrs, 3},
-    {"emr_set_track_attr", (DL_FUNC) &emr_set_track_attr, 5},
-    {"update_tracks_attrs_file", (DL_FUNC) &update_tracks_attrs_file, 2},
+    {"emr_set_track_attr", (DL_FUNC) &emr_set_track_attr, 4},
+    {"emr_lock_file", (DL_FUNC) &emr_lock_file, 1},
+    {"emr_unlock_file", (DL_FUNC) &emr_unlock_file, 1},
+    {"emr_replace_file", (DL_FUNC) &emr_replace_file, 2},
     {"emr_track_dbs", (DL_FUNC) &emr_track_dbs, 2},
     {"emr_track_db", (DL_FUNC) &emr_track_db, 2},
     {"emr_track_create", (DL_FUNC) &emr_track_create, 11},

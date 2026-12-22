@@ -112,17 +112,36 @@ update_entries_timestamp <- function(db_dir) {
     .naryn$entries_timestamp[[db_dir]] <- entries_timestamp
 }
 
-update_entries_file <- function(db_dir) {
+update_entries_file <- function(db_dir, entries_file) {
     entries <- .naryn$entries[[db_dir]]
-    entries_file <- file.path(db_dir, "entries.yaml")
     # check if file has write permissions
     if (file.exists(entries_file) && file.access(entries_file, mode = 2)) {
         stop("Cannot write to entries file. Please check file permissions.")
     }
 
-    yaml::write_yaml(entries, entries_file)
+    # written to a temporary file and renamed into place, so that a reader never finds it half-written
+    tmpfile <- tempfile("entries.yaml.tmp.", tmpdir = dirname(entries_file))
+    on.exit(unlink(tmpfile))
+    yaml::write_yaml(entries, tmpfile)
+    .Call("emr_replace_file", tmpfile, entries_file)
 
     update_entries_timestamp(db_dir)
+}
+
+# Changes the entries of a db: `change` is evaluated under the lock of the entries file, after the
+# entries were read again, so that the changes other sessions made to them are kept.
+change_entries <- function(db_dir, change) {
+    # the file may be a link: it is its target that is locked and replaced
+    entries_file <- normalizePath(file.path(db_dir, "entries.yaml"), mustWork = FALSE)
+    lock <- .Call("emr_lock_file", entries_file)
+    on.exit(.Call("emr_unlock_file", lock))
+
+    # always re-read: two writes closer than the resolution of the timestamp look like one
+    .naryn$entries_timestamp[[db_dir]] <- NULL
+    emr_entries.reload(db_dir)
+
+    force(change)
+    update_entries_file(db_dir, entries_file)
 }
 
 #' Set an entry
@@ -148,10 +167,10 @@ emr_entries.set <- function(key, value, db_dir = NULL) {
         return(apply_entries_multiple_db(db_dir, emr_entries.set, key = key, value = value, ret = FALSE))
     }
 
-    emr_entries.reload(db_dir)
-
-    .naryn$entries[[db_dir]][[key]] <- value
-    update_entries_file(db_dir)
+    # not under the lock: they may take long, or change the entries themselves
+    force(key)
+    force(value)
+    change_entries(db_dir, .naryn$entries[[db_dir]][[key]] <- value)
 }
 
 #' Remove an entry
@@ -176,10 +195,8 @@ emr_entries.rm <- function(key, db_dir = NULL) {
         return(apply_entries_multiple_db(db_dir, emr_entries.rm, key = key, ret = FALSE))
     }
 
-    emr_entries.reload(db_dir)
-
-    .naryn$entries[[db_dir]][[key]] <- NULL
-    update_entries_file(db_dir)
+    force(key)
+    change_entries(db_dir, .naryn$entries[[db_dir]][[key]] <- NULL)
 }
 
 #' Remove all entries
@@ -201,10 +218,7 @@ emr_entries.rm_all <- function(db_dir = NULL) {
         return(apply_entries_multiple_db(db_dir, emr_entries.rm_all, ret = FALSE))
     }
 
-    emr_entries.reload(db_dir)
-
-    .naryn$entries[[db_dir]] <- list()
-    update_entries_file(db_dir)
+    change_entries(db_dir, .naryn$entries[[db_dir]] <- list())
 }
 
 

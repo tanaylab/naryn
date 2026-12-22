@@ -405,46 +405,38 @@ SEXP emr_get_tracks_attrs(SEXP _tracks, SEXP _attrs, SEXP _envir)
 	return R_NilValue;
 }
 
-SEXP emr_set_track_attr(SEXP _track, SEXP _attr, SEXP _value, SEXP _update, SEXP _envir)
+// Sets attribute _attr[i] of _track[i] to _value[i]; a NULL _value removes the attributes
+SEXP emr_set_track_attr(SEXP _track, SEXP _attr, SEXP _value, SEXP _envir)
 {
     try {
-		Naryn naryn(_envir);
+        Naryn naryn(_envir);
 
-		// check the arguments
-		if (!Rf_isString(_track) || Rf_length(_track) != 1)
-			verror("'track' argument must be a string");
+        // check the arguments
+        if (!Rf_isString(_track) || Rf_length(_track) < 1)
+            verror("'track' argument must be a string");
 
-        if (!Rf_isString(_attr) || Rf_length(_attr) != 1)
+        if (!Rf_isString(_attr) || Rf_length(_attr) != Rf_length(_track))
             verror("'attr' argument must be a string");
 
-        if (!Rf_isNull(_value) && (!Rf_isString(_value) || Rf_length(_value) != 1))
+        if (!Rf_isNull(_value) && (!Rf_isString(_value) || Rf_length(_value) != Rf_length(_track)))
             verror("'value' argument must be a string");
 
-        const char *trackname = CHAR(Rf_asChar(_track));
-        const char *attr = CHAR(Rf_asChar(_attr));
-        const char *value = Rf_isNull(_value) ? NULL : CHAR(Rf_asChar(_value));
+        vector<string> tracks, attrs, values;
 
-        g_db->set_track_attr(trackname, attr, value, Rf_asLogical(_update));
-    } catch (TGLException &e) {
-		rerror("%s", e.msg());
-    } catch (const bad_alloc &e) {
-        rerror("Out of memory");
-    }
-	return R_NilValue;
-}
+        for (int i = 0; i < Rf_length(_track); ++i) {
+            tracks.push_back(CHAR(STRING_ELT(_track, i)));
+            attrs.push_back(CHAR(STRING_ELT(_attr, i)));
+            if (!Rf_isNull(_value))
+                values.push_back(CHAR(STRING_ELT(_value, i)));
+        }
 
-SEXP update_tracks_attrs_file(SEXP _db, SEXP _envir) {
-    try {
-        Naryn naryn(_envir, false);
-        string db_id = CHAR(Rf_asChar(_db));
-        g_db->update_tracks_attrs_file(db_id);
+        g_db->set_tracks_attrs(tracks, attrs, Rf_isNull(_value) ? NULL : &values);
     } catch (TGLException &e) {
         rerror("%s", e.msg());
     } catch (const bad_alloc &e) {
         rerror("Out of memory");
     }
-
-    rreturn(R_NilValue);
+    return R_NilValue;
 }
 
 // returns all the databases of a track

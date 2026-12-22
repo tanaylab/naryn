@@ -22,6 +22,8 @@ SEXP emr_create_logical(SEXP _track, SEXP _src, SEXP _values, SEXP _update, SEXP
     try {
         Naryn naryn(_envir, Rf_asLogical(_update));
 
+        if (!g_db)
+            verror("Database was not loaded. Please call emr_db.connect.");
 
         if (!Rf_isString(_track) || Rf_length(_track) != 1)
             verror("'track' argument must be a string");
@@ -98,10 +100,21 @@ SEXP emr_create_logical(SEXP _track, SEXP _src, SEXP _values, SEXP _update, SEXP
 }
 
 
-SEXP update_logical_tracks_file(SEXP _envir) {
+SEXP update_logical_tracks_file(SEXP _tracks, SEXP _envir) {
     try {
         Naryn naryn(_envir, false);
-        g_db->update_logical_tracks_file();        
+
+        if (!g_db)
+            verror("Database was not loaded. Please call emr_db.connect.");
+
+        if (!Rf_isString(_tracks))
+            verror("'track' argument must be a character vector");
+
+        vector<string> tracks;
+        for (int i = 0; i < Rf_length(_tracks); ++i)
+            tracks.push_back(CHAR(STRING_ELT(_tracks, i)));
+
+        g_db->update_logical_tracks_file(tracks);
     } catch (TGLException &e) {
         rerror("%s", e.msg());
     } catch (const bad_alloc &e) {
@@ -114,6 +127,9 @@ SEXP update_logical_tracks_file(SEXP _envir) {
 SEXP emr_remove_logical(SEXP _track, SEXP _update, SEXP _envir) {
     try {
         Naryn naryn(_envir, Rf_asLogical(_update));
+
+        if (!g_db)
+            verror("Database was not loaded. Please call emr_db.connect.");
 
         if (!Rf_isString(_track) || Rf_length(_track) != 1)
             verror("'track' argument must be a string");

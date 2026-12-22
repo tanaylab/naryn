@@ -13,23 +13,75 @@ fresh_db <- function(name) {
     db
 }
 
+# Runs an expression in a forked process. NULL if the process crashed, "timed out" if it did not end.
+in_other_process <- function(expr, timeout = 30) {
+    job <- parallel::mcparallel(expr)
+    collect_process(job, timeout)
+}
+
+collect_process <- function(job, timeout = 30) {
+    res <- parallel::mccollect(job, wait = FALSE, timeout = timeout)
+    if (is.null(res)) {
+        tools::pskill(job$pid, tools::SIGKILL)
+        res <- list("timed out")
+    }
+    suppressWarnings(parallel::mccollect(job))
+    res[[1]]
+}
+
+lock_file <- function(file) .Call("emr_lock_file", file, PACKAGE = "naryn")
+unlock_file <- function(lock) .Call("emr_unlock_file", lock, PACKAGE = "naryn")
+# A lock is held for as long as its file is open.
+expect_no_locks <- function() {
+    skip_if_not(dir.exists("/proc/self/fd"))
+    files <- Sys.readlink(list.files("/proc/self/fd", full.names = TRUE))
+    expect_equal(grep("\\.lock$", files, value = TRUE), character())
+}
+
+# Makes the writes of this process to a file of the db fail when they are committed: the temporary
+# file it is staged to is a link to a device that is always full.
+fail_commits <- function(file, env = parent.frame()) {
+    skip_if_not(file.exists("/dev/full"))
+    tmpfile <- paste(file, "tmp", Sys.info()[["nodename"]], Sys.getpid(), sep = ".")
+    file.symlink("/dev/full", tmpfile)
+    withr::defer(unlink(tmpfile), envir = env)
+}
+
 test_that("a failed commit raises instead of reporting success", {
     db <- fresh_db("lock_db_failed_commit")
-    emr_track.attr.set("ta", "description", "first")
+    emr_track.logical.create("l0", "ta")
 
     # Every metadata write stages to a temporary file and commits it with a rename. Putting a
     # directory where the target belongs is the one way to fail that rename, and only that
     # rename, without root: staging still succeeds, and rename(2) refuses to replace a
-    # directory. The commit failure used to be dropped on the floor - the update was discarded,
-    # the old file stayed, and R saw success.
-    agg <- file.path(db, ".attrs")
-    unlink(agg)
-    dir.create(agg)
-    withr::defer(unlink(agg, recursive = TRUE))
+    # directory. The file of a new logical track is written without being read first, which would
+    # fail on the directory before the commit does.
+    dir.create(file.path(db, "logical", "l1.ltrack"))
 
-    expect_error(emr_track.attr.set("ta", "description", "second"), "Failed to commit")
+    expect_error(emr_track.logical.create("l1", "ta"), "Failed to commit")
     # The rename's errno, not whatever the cleanup unlink left behind.
-    expect_error(emr_track.attr.set("ta", "description", "second"), "Is a directory")
+    expect_error(emr_track.logical.create("l1", "ta"), "Is a directory")
+    expect_equal(emr_track.logical.ls(), "l0")
+})
+
+test_that("a failed commit of the attributes raises and changes nothing", {
+    db <- fresh_db("lock_db_failed_commit_attrs")
+    emr_track.attr.set("ta", "a", "first")
+    fail_commits(file.path(db, ".attrs"))
+    expect_error(emr_track.attr.set("ta", "a", "second"), "Failed to commit .*/.attrs")
+    expect_equal(in_other_process({
+        emr_db.unload()
+        emr_db.connect(db)
+        emr_track.attr.get("ta", "a")
+    }), "first")
+})
+
+test_that("a failed commit of the list of logical tracks raises and leaves the list as it was", {
+    db <- fresh_db("lock_db_failed_commit_logical")
+    emr_track.logical.create("l0", "ta")
+    fail_commits(file.path(db, ".logical_tracks"))
+    expect_error(emr_track.logical.create("l1", "ta"), "Failed to commit .*/.logical_tracks")
+    expect_equal(emr_track.logical.ls(), "l0")
 })
 
 test_that("a write through a missing track list keeps its lock and rebuilds the list", {
@@ -50,4 +102,284 @@ test_that("a write through a missing track list keeps its lock and rebuilds the 
     expect_true(emr_track.exists("tc"))
     emr_db.reload()
     expect_true(all(c("ta", "tb", "tc") %in% emr_track.ls()))
+})
+
+# Concurrent writers. Each of the shared files - .logical_tracks, .attrs and entries.yaml - is
+# rewritten as a whole, so a writer has to re-read it under the lock or it drops the changes that
+# other sessions made since it last looked. `write(i)` runs in several processes at once; the
+# database is then connected again, which reads the shared files and not the per-track ones.
+writers <- if (nzchar(Sys.getenv("_R_CHECK_LIMIT_CORES_"))) 1:2 else 1:4
+write_concurrently <- function(db, write) {
+    res <- parallel::mclapply(writers, function(i) {
+        write(i)
+        TRUE
+    }, mc.cores = length(writers))
+    expect_equal(res, rep(list(TRUE), length(writers)))
+    emr_db.unload()
+    emr_db.connect(db)
+}
+
+test_that("logical tracks created one by one by concurrent sessions are all listed", {
+    skip_on_cran()
+    db <- fresh_db("lock_db_logical")
+    write_concurrently(db, function(i) {
+        for (j in 1:15) emr_track.logical.create(paste0("l", i, "_", j), "ta")
+    })
+    expect_setequal(emr_track.logical.ls(), outer(writers, 1:15, function(i, j) paste0("l", i, "_", j)))
+})
+
+test_that("logical tracks created and removed in batches by concurrent sessions stay consistent", {
+    skip_on_cran()
+    db <- fresh_db("lock_db_logical_batch")
+    write_concurrently(db, function(i) {
+        for (j in 1:8) {
+            tracks <- paste0("l", i, "_", j, c("a", "b", "c"))
+            emr_track.logical.create(tracks, rep("ta", 3), vector("list", 3))
+            emr_track.logical.rm(tracks[2:3], force = TRUE)
+        }
+    })
+    expect_setequal(emr_track.logical.ls(), outer(writers, 1:8, function(i, j) paste0("l", i, "_", j, "a")))
+})
+
+test_that("a batch of logical tracks that fails midway lists the tracks it created", {
+    db <- fresh_db("lock_db_logical_failed_batch")
+    expect_error(
+        emr_track.logical.create(c("l1", "tb", "l2"), rep("ta", 3), vector("list", 3)),
+        "already exists"
+    )
+    emr_db.unload()
+    emr_db.connect(db)
+    expect_equal(emr_track.logical.ls(), "l1")
+})
+
+test_that("attributes set and removed on several tracks by concurrent sessions are all kept", {
+    skip_on_cran()
+    db <- fresh_db("lock_db_attrs")
+    df <- data.frame(id = 1, time = 1, value = 1)
+    tracks <- outer(writers, 1:3, function(i, j) paste0("t", i, "_", j))
+    for (track in tracks) {
+        emr_track.import(track, space = "global", categorical = FALSE, src = df)
+    }
+    write_concurrently(db, function(i) {
+        for (j in 1:15) {
+            emr_track.attr.set(tracks[i, ], rep(paste0("a", j), 3), rep("v", 3))
+            emr_track.attr.set(tracks[i, ], rep("tmp", 3), rep("v", 3))
+            emr_track.attr.rm(tracks[i, ], "tmp")
+        }
+    })
+    attrs <- emr_track.attr.export()
+    expect_setequal(
+        paste(attrs$track, attrs$attr),
+        outer(c(tracks), paste0("a", 1:15), paste)
+    )
+})
+
+test_that("setting attributes writes nothing when one of the tracks does not exist", {
+    fresh_db("lock_db_attrs_missing_track")
+    expect_error(
+        emr_track.attr.set(c("ta", "no_such_track"), c("a", "a"), c("v", "v")),
+        "Track no_such_track does not exist"
+    )
+    expect_equal(nrow(emr_track.attr.export()), 0)
+})
+
+test_that("entries set and removed by concurrent sessions are all kept", {
+    skip_on_cran()
+    db <- fresh_db("lock_db_entries")
+    write_concurrently(db, function(i) {
+        for (j in 1:25) {
+            emr_entries.set(paste0("e", i, "_", j), j)
+            emr_entries.set(paste0("tmp", i), j)
+            emr_entries.rm(paste0("tmp", i))
+        }
+    })
+    expect_setequal(emr_entries.ls(), outer(writers, 1:25, function(i, j) paste0("e", i, "_", j)))
+})
+
+test_that("rewriting the entries file replaces it and keeps its permissions and group", {
+    db <- fresh_db("lock_db_entries_mode")
+    entries_file <- file.path(db, "entries.yaml")
+    emr_entries.set("a", 1)
+    group <- utils::tail(strsplit(system("id -G", intern = TRUE), " ")[[1]], 1)
+    system(paste("chgrp", group, entries_file))
+    Sys.chmod(entries_file, "0664", use_umask = FALSE)
+    old <- file(entries_file, "r")
+    withr::defer(close(old))
+
+    emr_entries.set("a", 2)
+
+    # a reader that opened the file before the write still sees the whole of the old one
+    expect_equal(yaml::yaml.load(readLines(old)), list(a = 1))
+    expect_equal(yaml::read_yaml(entries_file), list(a = 2))
+    expect_equal(format(file.info(entries_file)$mode), "664")
+    expect_equal(as.character(file.info(entries_file)$gid), group)
+})
+
+test_that("rewriting the entries file through a link keeps the link", {
+    db <- fresh_db("lock_db_entries_link")
+    target <- withr::local_tempfile()
+    writeLines("a: 1", target)
+    file.symlink(target, file.path(db, "entries.yaml"))
+
+    emr_entries.set("b", 2)
+
+    expect_equal(yaml::read_yaml(target), list(a = 1, b = 2))
+})
+
+test_that("the value of an entry is evaluated before the entries are locked", {
+    fresh_db("lock_db_entries_value")
+    emr_entries.set("a", {
+        expect_no_locks()
+        emr_entries.set("b", 2)
+        1
+    })
+    expect_equal(emr_entries.get_all(), list(b = 2, a = 1))
+})
+
+test_that("waiting for the lock of the entries can be interrupted", {
+    skip_on_cran()
+    db <- fresh_db("lock_db_entries_interrupt")
+    lock <- lock_file(file.path(db, "entries.yaml"))
+    withr::defer(unlock_file(lock))
+    started <- withr::local_tempfile()
+
+    job <- parallel::mcparallel(tryCatch(
+        {
+            file.create(started)
+            emr_entries.set("a", 1)
+        },
+        interrupt = function(e) "interrupted"
+    ))
+    while (!file.exists(started)) Sys.sleep(0.1)
+    Sys.sleep(1)
+    tools::pskill(job$pid, tools::SIGINT)
+    expect_equal(collect_process(job, timeout = 10), "interrupted")
+})
+
+test_that("a logical track whose file cannot be accessed stays in the list", {
+    db <- fresh_db("lock_db_logical_no_access")
+    emr_track.logical.create(c("l1", "l2", "l3"), rep("ta", 3), vector("list", 3))
+    logical_dir <- file.path(db, "logical")
+    expect_equal(format(file.info(logical_dir)$mode), "770")
+    Sys.chmod(logical_dir, "0600")
+    withr::defer(Sys.chmod(logical_dir, "0770"))
+    skip_if(file.exists(file.path(logical_dir, "l1.ltrack"))) # the user is root
+
+    # the error is that of the track, and not of the update of the list that follows it
+    expect_error(emr_track.logical.rm(c("l1", "l2"), force = TRUE), "Failed to remove file")
+    expect_error(
+        emr_track.logical.create(c("new", "l3"), rep("ta", 2), vector("list", 2)),
+        "Failed to open file .*new.ltrack"
+    )
+    emr_db.unload()
+    emr_db.connect(db)
+    expect_setequal(emr_track.logical.ls(), c("l1", "l2", "l3"))
+})
+
+test_that("changing several logical tracks without a connected db is an error", {
+    fresh_db("lock_db_logical_unloaded")
+    emr_track.logical.create("l1", "ta")
+    res <- in_other_process({
+        emr_db.unload()
+        c(
+            tryCatch(emr_track.logical.rm(c("l1", "l2"), force = TRUE), error = conditionMessage),
+            tryCatch(emr_track.logical.create(c("l3", "l4"), c("ta", "ta"), list(NULL, NULL)), error = conditionMessage)
+        )
+    })
+    expect_length(res, 2)
+    expect_match(res, "Database was not loaded")
+})
+
+test_that("logical tracks that are removed while they are read do not crash the session", {
+    skip_on_cran()
+    db <- fresh_db("lock_db_logical_vanish")
+    write_concurrently(db, function(i) {
+        for (j in 1:400) {
+            try(emr_track.logical.create("same", "ta"), silent = TRUE)
+            try(emr_track.logical.rm("same", force = TRUE), silent = TRUE)
+        }
+    })
+    write_concurrently(db, function(i) {
+        for (j in 1:300) {
+            if (i %% 2) {
+                emr_track.logical.create(paste0("l", i), "ta")
+                emr_track.logical.rm(paste0("l", i), force = TRUE)
+            } else {
+                emr_db.reload()
+            }
+        }
+    })
+})
+
+test_that("no lock is held when a warning is raised", {
+    db <- fresh_db("lock_db_warning")
+    emr_track.logical.create("l1", "ta")
+    emr_track.attr.set("ta", "a", "v")
+    expect_warning_no_locks <- function(expr, regexp) {
+        warnings <- character()
+        withCallingHandlers(expr, warning = function(w) {
+            warnings <<- c(warnings, conditionMessage(w))
+            expect_no_locks()
+            invokeRestart("muffleWarning")
+        })
+        expect_match(warnings, regexp, all = FALSE)
+    }
+    corrupt <- function(file) writeBin(charToRaw("corrupt"), file.path(db, file))
+
+    file.create(file.path(db, "logical", "bad.ltrack"))
+    expect_warning_no_locks(emr_db.reload(), "Invalid format of file .*bad.ltrack")
+    unlink(file.path(db, "logical", "bad.ltrack"))
+
+    corrupt(".attrs")
+    expect_warning_no_locks(emr_track.attr.set("tb", "b", "v"), "Invalid format of file .*/.attrs")
+    corrupt(".logical_tracks")
+    expect_warning_no_locks(
+        .Call("update_logical_tracks_file", "l1", new.env(), PACKAGE = "naryn"),
+        "Invalid format of file .*/.logical_tracks"
+    )
+    expect_equal(nrow(emr_track.attr.export()), 2)
+    expect_equal(emr_track.logical.ls(), "l1")
+})
+
+test_that("a missing or corrupted list of logical tracks is rebuilt from their files", {
+    db <- fresh_db("lock_db_logical_rebuild")
+    list_file <- file.path(db, ".logical_tracks")
+    emr_track.logical.create(c("l1", "l2"), c("ta", "ta"), list(NULL, NULL))
+    content <- readBin(list_file, "raw", 1000)
+
+    # neither what this session remembers nor an empty list
+    unlink(c(list_file, file.path(db, "logical", "l2.ltrack")))
+    expect_equal(emr_track.logical.ls(), "l1")
+    for (corrupted in list(content[1:4], c(content, charToRaw("l3")), charToRaw("corrupted"))) {
+        writeBin(corrupted, list_file)
+        emr_db.unload()
+        expect_warning(emr_db.connect(db), "Invalid format of file")
+        expect_equal(emr_track.logical.ls(), "l1")
+    }
+})
+
+test_that("connecting with do_reload keeps the attributes", {
+    db <- fresh_db("lock_db_do_reload")
+    emr_track.logical.create("l1", "ta")
+    emr_track.attr.set(c("ta", "l1"), c("a", "a"), c("v", "v"))
+    emr_db.unload()
+    emr_db.connect(db, do_reload = TRUE)
+    expect_setequal(emr_track.attr.export()$track, c("ta", "l1"))
+})
+
+test_that("a reload keeps the attributes of a track that is added while it runs", {
+    skip_on_cran()
+    db <- fresh_db("lock_db_reload_attrs")
+    lock_file(file.path(db, ".attrs")) # released when the attribute is set
+    job <- parallel::mcparallel({
+        emr_db.reload()
+        TRUE
+    })
+    Sys.sleep(1)
+    emr_track.import("tc", space = "global", categorical = FALSE, src = data.frame(id = 1, time = 1, value = 1))
+    emr_track.attr.set("tc", "a", "v")
+    expect_true(collect_process(job))
+    emr_db.unload()
+    emr_db.connect(db)
+    expect_equal(emr_track.attr.get("tc", "a"), "v")
 })

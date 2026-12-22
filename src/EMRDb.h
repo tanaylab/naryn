@@ -122,8 +122,10 @@ public:
 
     void remove_logical_track(const char *track_name, const bool& update);
 
-    // Writes the logical track list file. If the file doesn't exist - recreates it. 
-    void update_logical_tracks_file();
+    // Brings the given logical tracks in the logical track list file in line with their own files: a
+    // track that has one is listed, a track that does not is removed. The list is re-read under the
+    // lock, so the changes other sessions made to it are kept.
+    void update_logical_tracks_file(const vector<string> &tracks);
 
     // clear loaded logical tracks
     void clear_logical_tracks();
@@ -135,12 +137,9 @@ public:
     Track2Attrs get_tracks_attrs(const vector<string> &tracks,
                                     vector<string> &attrs);
 
-    // sets track attribute; if val == NULL, the attribute is removed
-    void set_track_attr(const char *track_name, const char *attr,
-                        const char *val, const bool &update);
-
-    // Writes data into tracks attributes file.
-    void update_tracks_attrs_file(string db_id);
+    // Sets attribute attrs[i] of tracks[i] to (*vals)[i]; if vals == NULL, the attributes are removed
+    void set_tracks_attrs(const vector<string> &tracks, const vector<string> &attrs,
+                          const vector<string> *vals);
 
     unsigned id(uint64_t idx);
     uint64_t id2idx(unsigned id);  // returns id index given id
@@ -220,6 +219,11 @@ protected:
     std::set<string> m_held_lock_paths;
     std::map<int, string> m_held_lock_fds;
 
+    // Raises a warning, or postpones it until the last writer lock is released: R code that handles
+    // a warning may never return here, and the lock would stay held.
+    void warn(const char *fmt, ...);
+    vector<string> m_postponed_warnings;
+
     // make sure that rootdirs are readable
     void validate_rootdirs(const vector<string> &rootdirs);
 
@@ -243,14 +247,20 @@ protected:
     // Removes outdated tracks from memory.
     void load_track_list(string db_id, BufferedFile *pbf, bool force=false);
 
-    // Loads logical track list
-    void load_logical_tracks();
+    // Loads logical track list. If corrupted or missing, recreates it.
+    void load_logical_tracks(bool force=false);
+
+    // Writes the logical tracks in memory into the logical track list file.
+    void write_logical_tracks_file();
 
     // Scans root directory for tracks attributes, creates tracks attributes file with the gathered data.
     void create_tracks_attrs_file(string db_id);
 
     // Loads track attributes file. If corrupted or missing, recreates it.
     void load_tracks_attrs(string db_id);
+
+    // Writes the attributes in memory into the tracks attributes file.
+    void update_tracks_attrs_file(string db_id);
 
     void create_ids_file();
     void load_ids();

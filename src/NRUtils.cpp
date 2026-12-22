@@ -1,3 +1,10 @@
+#include <fcntl.h>
+#include <limits.h>
+#include <signal.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include "naryn.h"
 #include "NRPoint.h"
 
@@ -158,6 +165,72 @@ SEXP C_emr_annotate(SEXP _x, SEXP _y, SEXP _envir)
         rerror("Out of memory");
     }
 	rreturn(R_NilValue);
+}
+
+// Takes the writer lock of a file that is read and written by R code (entries.yaml): the same fcntl
+// lock on "<file>.lock" as EMRDb::acquire_writer_lock. Returns the descriptor to pass to
+// emr_unlock_file. Not a Naryn session, which would close the descriptor when it ends.
+SEXP emr_lock_file(SEXP _filename)
+{
+    char path[PATH_MAX];
+    snprintf(path, sizeof(path), "%s.lock", CHAR(Rf_asChar(_filename)));
+
+    struct flock fl;
+    memset(&fl, 0, sizeof(fl));
+    fl.l_type = F_WRLCK;
+
+    while (1) {
+        // group-writable whatever the umask of the session is, as the rest of the files of the db
+        mode_t old_umask = umask(07);
+        int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0666);
+        int err = errno;
+        umask(old_umask);
+
+        if (fd == -1)
+            Rf_error("Failed to open lock file %s: %s", path, strerror(err));
+
+        // the SIGINT handler of R without SA_RESTART, for Ctrl-C to end the wait
+        struct sigaction old_act, new_act;
+        sigaction(SIGINT, NULL, &old_act);
+        new_act = old_act;
+        new_act.sa_flags &= ~SA_RESTART;
+        sigaction(SIGINT, &new_act, NULL);
+        int retv = fcntl(fd, F_SETLKW, &fl);
+        err = errno;
+        sigaction(SIGINT, &old_act, NULL);
+
+        if (retv != -1)
+            return Rf_ScalarInteger(fd);
+
+        close(fd);
+        if (err != EINTR)
+            Rf_error("Failed to lock %s: %s", path, strerror(err));
+        R_CheckUserInterrupt();
+    }
+}
+
+SEXP emr_unlock_file(SEXP _fd)
+{
+    close(Rf_asInteger(_fd)); // releases the lock
+    return R_NilValue;
+}
+
+// Renames a file over another one, whose permissions and group are kept
+SEXP emr_replace_file(SEXP _src, SEXP _tgt)
+{
+    const char *src = CHAR(Rf_asChar(_src));
+    const char *tgt = CHAR(Rf_asChar(_tgt));
+    struct stat fs;
+
+    if (!stat(tgt, &fs)) {
+        if (chown(src, -1, fs.st_gid)) {
+            // the user is not in that group: the file stays in the user's own
+        }
+        chmod(src, fs.st_mode & 07777);
+    }
+    if (rename(src, tgt))
+        Rf_error("Failed to replace file %s: %s", tgt, strerror(errno));
+    return R_NilValue;
 }
 
 }

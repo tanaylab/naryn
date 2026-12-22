@@ -1,3 +1,22 @@
+# naryn 2.7.6
+
+* Fixed metadata written by one session being overwritten by another session that writes at the same time. Each of these files is rewritten as a whole, and is now read again under its lock before it is changed:
+    * Logical tracks: a session wrote the list it had in memory, so logical tracks that other sessions created disappeared from `emr_track.logical.ls` and ones they removed came back.
+    * Attributes: `emr_track.attr.set` and `emr_track.attr.rm` on several tracks released the lock after each track and then rewrote the attributes file of the db from memory.
+    * Entries: `emr_entries.set`, `emr_entries.rm` and `emr_entries.rm_all` took no lock.
+* `entries.yaml` and the files of logical tracks are now written to a temporary file and renamed, so a reader never finds them partial or empty.
+* `emr_track.attr.set` and `emr_track.attr.rm` on several tracks change nothing if one of the tracks does not exist. Before, the attributes of the tracks preceding it were changed.
+* `emr_track.logical.create` with several tracks that fails midway now lists the tracks it created before the error.
+* A logical track is removed from the list only if its file does not exist. If its file cannot be read, the call fails and the list stays as it was.
+* The `logical` directory of a new db can be accessed by the group of its owner. In an existing db the owner should run `chmod g+x` on it.
+* `emr_db.connect` with `do_reload = TRUE` no longer empties the attributes file of the db in a new session, and `emr_db.reload` keeps the attributes of tracks that other sessions add while it runs.
+* A missing or corrupted list of logical tracks is rebuilt from the files of the logical tracks, and not from what the session remembers.
+* A logical track that failed to be created is no longer listed in the session.
+* Fixed crashes when a logical track was removed by one session while another one read it, and in `emr_track.logical.create` and `emr_track.logical.rm` of several tracks without a connected db.
+* A warning about a corrupted file no longer leaves the db locked when it is caught by `tryCatch` or turned into an error.
+* Rewriting `entries.yaml` keeps its group and follows a link. Waiting for another session that writes to it can be interrupted.
+* All the sessions that write to a db should use this version: an older one can still overwrite the changes of others.
+
 # naryn 2.7.5
 
 * Fixed the db that owns a track being decided by which track list was read last instead of by db priority. Reading a db's track list handed it every track it has a file for, even when a db of higher priority held the track - and `emr_track.create`/`emr_track.import` with `override = TRUE` force exactly that read, by touching every track list file so the overridden copy can be picked up again. The overriding write therefore undid itself:

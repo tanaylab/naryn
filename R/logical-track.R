@@ -66,10 +66,9 @@ emr_track.logical.create <- function(track, src, values = NULL) {
         if (length(track) != length(values)) {
             stop("Number of tracks is not equal to the number of entries in the values list", call. = FALSE)
         }
-        purrr::pwalk(list(track, src, values), function(tr, sr, v) {
+        change_logical_tracks(track, purrr::pwalk(list(track, src, values), function(tr, sr, v) {
             .emr_call("emr_create_logical", tr, sr, v, FALSE, .emr_env(), silent = TRUE)
-        })
-        .emr_call("update_logical_tracks_file", .emr_env(), silent = TRUE)
+        }))
     } else {
         if (is.list(values)) {
             if (length(values) != 1) {
@@ -79,6 +78,16 @@ emr_track.logical.create <- function(track, src, values = NULL) {
         }
         .emr_call("emr_create_logical", track, src, values, TRUE, .emr_env(), silent = TRUE)
     }
+}
+
+# Evaluates `change`, which creates or removes the files of several logical tracks, and then updates
+# the list of logical tracks. If `change` fails midway, the list is updated with what it did do.
+change_logical_tracks <- function(track, change) {
+    update <- function() .emr_call("update_logical_tracks_file", track, .emr_env(), silent = TRUE)
+    on.exit(try(update(), silent = TRUE)) # `change`'s own error is the one to report
+    force(change)
+    update()
+    on.exit()
 }
 
 remove_logical_track <- function(track, force, rm_vars, update) {
@@ -134,8 +143,10 @@ remove_logical_track <- function(track, force, rm_vars, update) {
 emr_track.logical.rm <- function(track, force = FALSE, rm_vars = TRUE) {
     .emr_checkroot()
     if (length(track) > 1) {
-        purrr::walk(track, remove_logical_track, force = force, rm_vars = rm_vars, update = FALSE)
-        .emr_call("update_logical_tracks_file", .emr_env(), silent = TRUE)
+        change_logical_tracks(
+            track,
+            purrr::walk(track, remove_logical_track, force = force, rm_vars = rm_vars, update = FALSE)
+        )
     } else if (length(track) == 1) {
         remove_logical_track(track, force = force, rm_vars = rm_vars, update = TRUE)
     }

@@ -31,7 +31,9 @@ class EMRLogicalTrack {
 
         bool serialize(const char* filename);
 
-        static EMRLogicalTrack unserialize(const char* filename);
+        // Returns false if the file does not exist. The source of ltrack is empty if the format of
+        // the file is invalid.
+        static bool unserialize(const char* filename, EMRLogicalTrack &ltrack);
 
         SEXP vtrack() const;
 };
