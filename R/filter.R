@@ -86,18 +86,21 @@
 .extract_vtrack_filters <- function(vtracks, iterator, keepref, stime, etime) {
     # if the iterator is the same as the virtual track iterator and the
     # virtual track has a filter, we can optimize the extract call by applying
-    # that filter.
+    # that filter. This holds only when all the virtual tracks have such a filter and
+    # look at the point of the iterator itself (no time.shift or id.map).
     # In the future we would want to add another optimization and apply the original iterator
     # filters, excluding those which are virtual tracks.
     vtrack_filters <- vtracks %>%
         purrr::keep(~
             !is.null(emr_vtrack.info(.x)$filter) &&
+                is.null(emr_vtrack.info(.x)$time_shift) &&
+                is.null(emr_vtrack.info(.x)$id_map) &&
                 is.character(iterator) &&
                 is.character(emr_vtrack.info(.x)$src) &&
                 iterator == emr_vtrack.info(.x)$src) %>%
         purrr::map_chr(~ deparse(emr_vtrack.info(.x)$filter))
 
-    if (length(vtrack_filters) > 0) {
+    if (length(vtrack_filters) == length(vtracks)) {
         extract_filter <- paste(glue::glue("({vtrack_filters})"), collapse = " | ")
     } else {
         extract_filter <- NULL
@@ -106,6 +109,31 @@
     vtrack_filters_result <- emr_extract(vtracks, iterator = iterator, keepref = keepref, stime = stime, etime = etime, filter = extract_filter, names = vtracks)
 
     return(vtrack_filters_result)
+}
+
+# We only need to extract filters which either:
+# 1. Have a value parameter, i.e. filter the result of the virtual track extraction.
+# 2. Their source virtual track has a filter or an id map.
+# 3. Have a different time shift than the virtual track.
+# In all other cases we can just create a new filter based on the source virtual track,
+# with the same time.shift and expiration
+.emr_should_extract_filter <- function(name, filter, vtrack) {
+    res <- !is.null(filter$val) ||
+        !is.null(vtrack$filter) ||
+        !is.null(vtrack$id_map) ||
+        (
+            !is.null(filter$time_shift) &&
+                !is.null(vtrack$time_shift) &&
+                !(all(filter$time_shift == vtrack$time_shift))
+        )
+
+    # the virtual track is extracted only at the points of the iterator, so the
+    # values of the expiration window are not known
+    if (res && !is.null(filter$expiration)) {
+        stop(sprintf("Filter %s: 'expiration' cannot be used with a virtual track together with 'val', or when the virtual track has a filter, an id.map or a different time.shift", name), call. = FALSE)
+    }
+
+    res
 }
 
 .emr_detect_vtrack_filters <- function(filter) {
@@ -164,24 +192,9 @@
                 )
             })
 
-            # We only need to extract filters which either:
-            # 1. Have a value parameter, i.e. filter the result of the virtual track extraction.
-            # 2. Their source virtual track has a filter.
-            # 3. Have a different time shift than the virtual track.
-            # In all other cases we can just create a new filter based on the source virtual track,
-            # with the same time.shift and expiration
             vtrack_filters_to_extract <- purrr::keep(vtrack_filters, ~ {
                 filter_i <- emr_filter.info(.x)
-                vtrack_i <- emr_vtrack.info(filter_i$src)
-                return(
-                    !is.null(filter_i$val) ||
-                        !is.null(vtrack_i$filter) ||
-                        (
-                            !is.null(filter_i$time_shift) &&
-                                !is.null(vtrack_i$time_shift) &&
-                                !(all(filter_i$time_shift == vtrack_i$time_shift))
-                        )
-                )
+                .emr_should_extract_filter(.x, filter_i, emr_vtrack.info(filter_i$src))
             })
 
             other_vtrack_filters <- setdiff(vtrack_filters, vtrack_filters_to_extract)
@@ -206,7 +219,8 @@
                     filter = .x,
                     src = vtrack_filters_result %>% dplyr::select(id, time, ref, value = !!.y) %>% na.omit(),
                     keepref = orig_filter$keepref,
-                    time.shift = orig_filter$time_shift,
+                    # the time shift of an explicit virtual track was already applied by the extraction
+                    time.shift = if (!(.x %in% explicit_vtracks)) orig_filter$time_shift,
                     val = orig_filter$val,
                     expiration = orig_filter$expiration,
                     operator = orig_filter$operator,
@@ -241,6 +255,8 @@
 #'
 #' @noRd
 .emr_recreate_vtrack_filters <- function(orig_filters) {
+    purrr::walk(orig_filters$new, emr_filter.rm)
+
     purrr::walk(orig_filters$updated, ~ {
         .emr_filter.create(
             filter = .x$filter,
@@ -253,8 +269,6 @@
             use_values = .x$use_values
         )
     })
-
-    purrr::walk(orig_filters$new, emr_filter.rm)
 }
 
 
@@ -551,6 +565,9 @@ emr_filter.create <- function(filter, src, keepref = FALSE, time.shift = NULL, v
     }
 
     var <- list(src = src, time_shift = time.shift, keepref = keepref, val = val, expiration = expiration, logical = logical, operator = operator, vtrack = vtrack, use_values = use_values)
+    if (!is.null(vtrack)) {
+        .emr_should_extract_filter(filter, var, vtrack)
+    }
     if (!is.null(logical)) {
         var <- .emr_filter_set_logical(var)
     }

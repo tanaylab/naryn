@@ -1464,3 +1464,93 @@ test_that("filter on a virtual track uses keepref and does not lose it", {
     expect_equal(emr_extract("t1", iterator = "t1", keepref = TRUE, filter = "f3"), t1)
     expect_true(emr_filter.attr.keepref("f3"))
 })
+
+# the points at which the virtual track has a value
+vtrack_points <- function(vtrack, iterator) {
+    res <- emr_extract(vtrack, iterator = iterator, keepref = TRUE, names = "val")
+    res <- res[!is.na(res$val), c("id", "time", "ref")]
+    rownames(res) <- NULL
+    res
+}
+
+filter_points <- function(filter, iterator) {
+    emr_extract(iterator, iterator = iterator, keepref = TRUE, filter = filter)[, c("id", "time", "ref")]
+}
+
+load_vtrack_filter_db <- function(env = parent.frame()) {
+    load_test_db()
+    emr_filter.clear()
+    emr_vtrack.clear()
+    withr::defer(emr_vtrack.clear(), envir = env)
+    ids <- emr_track.ids("track1")$id[1:4]
+    emr_track.import("t_all", space = "global", categorical = TRUE, src = data.frame(id = rep(ids, each = 4), time = rep(1:4, 4), value = 5:8))
+    emr_track.import("t_some", space = "global", categorical = TRUE, src = data.frame(id = ids[1:2], time = c(2, 3), value = c(5, 6)))
+    data.frame(id1 = ids, id2 = rev(ids))
+}
+
+test_that("filter on a virtual track uses its id.map", {
+    id_map <- load_vtrack_filter_db()
+    emr_vtrack.create("vt", "t_some", id.map = id_map)
+    expected <- vtrack_points("vt", "t_all")
+    expect_equal(expected$id, id_map$id2[2:1])
+
+    emr_filter.create("f1", "vt")
+    expect_equal(filter_points("f1", "t_all"), expected)
+    expect_equal(filter_points("vt", "t_all"), expected)
+
+    emr_vtrack.create("vt_shift", "t_some", id.map = id_map, time.shift = 1)
+    expect_equal(filter_points("vt_shift", "t_all"), vtrack_points("vt_shift", "t_all"))
+})
+
+test_that("virtual track with a filter and time.shift is shifted once when it is used as a filter", {
+    load_vtrack_filter_db()
+    emr_filter.create("f_some", "t_some")
+    emr_vtrack.create("vt", "t_some", filter = "f_some", time.shift = 1)
+    expect_equal(filter_points("vt", "t_all"), vtrack_points("vt", "t_all"))
+})
+
+test_that("filter on a virtual track with a filter does not limit the other virtual tracks", {
+    id_map <- load_vtrack_filter_db()
+    emr_filter.create("five", "t_all", val = 5)
+
+    emr_vtrack.create("vt1", "t_all", filter = "five")
+    emr_vtrack.create("vt2", "t_all")
+    emr_filter.create("f1", "vt1")
+    emr_filter.create("f2", "vt2", val = 6)
+    emr_filter.create("expected", "t_all", val = c(5, 6))
+    expect_equal(filter_points("f1 | f2", "t_all"), filter_points("expected", "t_all"))
+
+    # the filter of the virtual track refers to the points of the source, not to the ones of the iterator
+    emr_vtrack.create("vt_shift", "t_all", filter = "five", time.shift = -1)
+    emr_filter.create("some", "t_some")
+    emr_vtrack.create("vt_map", "t_all", filter = "some", id.map = id_map)
+    for (vtrack in c("vt_shift", "vt_map")) {
+        expected <- vtrack_points(vtrack, "t_all")
+        expect_gt(nrow(expected), 0)
+        emr_filter.create("f3", vtrack)
+        expect_equal(filter_points("f3", "t_all"), expected)
+    }
+})
+
+test_that("expiration on a virtual track which has to be extracted is not allowed", {
+    id_map <- load_vtrack_filter_db()
+    emr_filter.create("five", "t_all", val = 5)
+    emr_vtrack.create("vt", "t_all")
+    emr_vtrack.create("vt_filter", "t_all", filter = "five")
+    emr_vtrack.create("vt_map", "t_all", id.map = id_map)
+
+    expect_error(emr_filter.create("f1", "vt", val = 5, expiration = 10), "'expiration' cannot be used")
+    expect_error(emr_filter.create("f1", "vt_filter", expiration = 10), "'expiration' cannot be used")
+    expect_error(emr_filter.create("f1", "vt_map", expiration = 10), "'expiration' cannot be used")
+    expect_false(emr_filter.exists("f1"))
+
+    emr_filter.create("f1", "vt", expiration = 2)
+    emr_filter.create("f2", "t_all", expiration = 2)
+    expect_equal(filter_points("f1", "t_all"), filter_points("f2", "t_all"))
+
+    # val which is added later is found when the filter is used, and nothing is left behind
+    emr_filter.attr.val("f1", 5)
+    expect_error(filter_points("f1 | vt", "t_all"), "'expiration' cannot be used")
+    expect_false(emr_filter.exists("vt"))
+    expect_equal(emr_filter.attr.val("f1"), 5)
+})
