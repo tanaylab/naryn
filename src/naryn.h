@@ -178,7 +178,7 @@ inline timespec get_file_mtime(struct stat &st){ return st.st_mtim; }
 class Naryn {
 public:
 	Naryn(SEXP _env, bool check_db = true);
-	~Naryn();
+	~Naryn() { end(); }
 
 	SEXP env() const { return m_env; }
 
@@ -282,6 +282,7 @@ protected:
     uint64_t                    m_beat_itr_warning_size{100000};
 
 	void load_options();
+	void end();
 
     static string  get_shm_sem_name();
     static string  get_fifo_sem_name();

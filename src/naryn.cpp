@@ -110,14 +110,19 @@ Naryn::Naryn(SEXP _env, bool check_db) :
 
     vdebug("Starting Naryn\n");
     if (check_db) {
-        if (!g_db)
-            verror("Database was not loaded. Please call emr_db.init.");
+        try {
+            if (!g_db)
+                verror("Database was not loaded. Please call emr_db.init.");
 
-        g_db->refresh();  // refresh the DB at the beginning of new transaction
+            g_db->refresh();  // refresh the DB at the beginning of new transaction
+        } catch (...) {
+            end();  // the destructor is not called when the constructor throws
+            throw;
+        }
     }
 }
 
-Naryn::~Naryn()
+void Naryn::end()
 {
     vdebug("Ending Naryn\n");
 	s_ref_count--;

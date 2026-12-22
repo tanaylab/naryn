@@ -20,3 +20,21 @@ test_that("emr_max.data.size works", {
     withr::local_options(emr_max.data.size = 10000000)
     expect_error(emr_extract("track2", sort = TRUE, iterator = 4, stime = 20, etime = 9000, keepref = TRUE, filter = "track0|track1|track3|track4|track5|track6|track7|track8"))
 })
+
+test_that("a call that fails because no database is loaded leaves nothing behind", {
+    emr_filter.create("f1", "track1")
+    withr::defer(emr_filter.rm("f1"))
+    db_dirs <- c(.naryn$EMR_GROOT, .naryn$EMR_UROOT)
+    old_umask <- Sys.umask("022")
+    withr::defer(Sys.umask(old_umask))
+
+    emr_db.unload()
+    withr::defer(emr_db.connect(db_dirs))
+    expect_error(emr_filter.attr.time.shift("f1", 10), "Database was not loaded")
+    expect_equal(Sys.umask(), as.octmode("022"))
+
+    # the options are read again by the next call
+    emr_db.connect(db_dirs)
+    withr::local_options(emr_max.data.size = 5)
+    expect_error(emr_extract("track1"), "size exceeded the maximal allowed")
+})
