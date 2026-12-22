@@ -51,13 +51,13 @@ EMRTrack *EMRDb::track(const string &track) {
         if (itrack->second.track->timestamp() > itrack->second.timestamp)
         {
 #ifdef RNARYN
-            vwarning(
+            warn(
                 "Track %s seems to be modified outside of naryn.\n"
                 "This might slow down the performance.\n"
                 "Please call emr_db.reload to fix the problem",
                 track.c_str());
 #else
-            vwarning(
+            warn(
                 "Track %s seems to be modified outside of naryn.\n"
                 "This might slow down the performance.\n"
                 "Please call db_reload to fix the problem",
@@ -606,19 +606,6 @@ void EMRDb::load_ids() {
                 continue;
             }
 
-            struct flock fl;
-            memset(&fl, 0, sizeof(fl));
-            fl.l_type = F_RDLCK;
-
-            vdebug("Acquiring write lock for %s\n", filename.c_str());
-            while (fcntl(fd, F_SETLKW, &fl) == -1)
-            {
-                if (errno != EINTR)
-                    verror("Locking file %s: %s", filename.c_str(),
-                           strerror(errno));
-            }
-            vdebug("Lock set\n", filename.c_str());
-
             if (fstat(fd, &sb) == -1)
                 verror("stat failed on file %s: %s", filename.c_str(),
                        strerror(errno));
@@ -644,7 +631,7 @@ void EMRDb::load_ids() {
             {
                 close(fd);
                 fd = -1;
-                vwarning("File %s is empty, rebuilding it", filename.c_str());
+                warn("File %s is empty, rebuilding it", filename.c_str());
                 create_ids_file();
                 continue;
             }
@@ -672,7 +659,7 @@ void EMRDb::load_ids() {
                     sizeof(unsigned) ||
                 *(int *)m_shmem_ids != IDS_SIGNATURE)
             {
-                vwarning("Invalid format of %s file, rebuilding it (%d)",
+                warn("Invalid format of %s file, rebuilding it",
                          filename.c_str());
                 create_ids_file();
                 continue;
@@ -711,22 +698,13 @@ void EMRDb::load_ids() {
 }
 
 void EMRDb::create_ids_file() {
-    int fd = -1;
+    vdebug("Creating IDs file\n");
+    string filename = ids_filename();
+    int lock_fd = acquire_writer_lock(filename);
+    BufferedFile bf;
 
     try
     {
-        vdebug("Creating IDs file\n");
-        string filename = ids_filename();
-        fd = creat(filename.c_str(), S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH); // rwrwrw
-
-        struct flock fl;
-        memset(&fl, 0, sizeof(fl));
-        fl.l_type = F_WRLCK;
-        while (fcntl(fd, F_SETLKW, &fl) == -1){
-            if (errno != EINTR)
-                verror("Locking file %s: %s", filename.c_str(), strerror(errno));
-        }
-
         Name2Track::iterator itrack = m_tracks.find(DOB_TRACKNAME);
 
         if (itrack == m_tracks.end())
@@ -740,26 +718,27 @@ void EMRDb::create_ids_file() {
         vector<unsigned> ids;
         dob->ids(ids);
 
-        if (write(fd, &IDS_SIGNATURE, sizeof(IDS_SIGNATURE)) !=
-                sizeof(IDS_SIGNATURE) ||
-            write(fd, &timestamp.tv_sec, sizeof(timestamp.tv_sec)) !=
-                sizeof(timestamp.tv_sec) ||
-            write(fd, &timestamp.tv_nsec, sizeof(timestamp.tv_nsec)) !=
-                sizeof(timestamp.tv_nsec) ||
-            write(fd, &ids.front(), sizeof(unsigned) * ids.size()) !=
-                (int64_t)(sizeof(unsigned) * ids.size()))
-            verror("Failed to write file %s: %s", filename.c_str(),
-                   strerror(errno));
+        // renamed into place: other sessions have the current file mapped to their memory
+        if (bf.open(filename.c_str(), "w", false, true))
+            verror("Failed to open file %s: %s", filename.c_str(), strerror(errno));
+
+        bf.write(&IDS_SIGNATURE, sizeof(IDS_SIGNATURE));
+        bf.write(&timestamp.tv_sec, sizeof(timestamp.tv_sec));
+        bf.write(&timestamp.tv_nsec, sizeof(timestamp.tv_nsec));
+        bf.write(ids.data(), sizeof(unsigned) * ids.size());
+
+        if (bf.error())
+            verror("Failed to write file %s: %s", filename.c_str(), strerror(errno));
+        if (bf.close())
+            verror("Failed to commit file %s: %s", filename.c_str(), strerror(errno));
     }
-    catch (TGLException &e)
+    catch (...)
     {
-        vdebug("%s", e.msg());
-        close(fd); // closing fd will also release the lock (see: fcntl,
-                   // F_SETLKW)
-        unlink(ids_filename().c_str());
+        bf.discard();
+        release_writer_lock(lock_fd);
         throw;
     }
-    close(fd);
+    release_writer_lock(lock_fd);
 }
 
 bool EMRDb::rebuild_ids_file_on_dob_change() {

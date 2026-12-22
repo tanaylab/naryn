@@ -383,3 +383,23 @@ test_that("a reload keeps the attributes of a track that is added while it runs"
     emr_db.connect(db)
     expect_equal(emr_track.attr.get("tc", "a"), "v")
 })
+
+test_that("the ids file is replaced, for the sessions that have it mapped to their memory", {
+    db <- fresh_db("lock_db_ids")
+    ids_file <- file.path(db, ".ids")
+    import <- function(track, ids, override = FALSE) {
+        df <- data.frame(id = ids, time = 1, value = 1)
+        emr_track.import(track, space = "global", categorical = FALSE, src = df, override = override)
+    }
+    import("patients.dob", 1:3)
+    import("t1", 1:3)
+    old <- file.path(db, "old_ids")
+    file.link(ids_file, old)
+    content <- readBin(old, "raw", 1000)
+
+    import("patients.dob", 1:5, override = TRUE)
+    import("t2", 1:5)
+
+    expect_equal(readBin(old, "raw", 1000), content)
+    expect_equal(file.size(ids_file), length(content) + 2 * 4)
+})
