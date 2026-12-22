@@ -545,6 +545,38 @@ test_that("emr_vtrack.attr.id.map works", {
     )
 })
 
+test_that("emr_vtrack.attr.id.map has the same effect as id.map of emr_vtrack.create", {
+    emr_vtrack.clear()
+    ids <- emr_track.ids("track1")$id
+    id_map <- data.frame(id1 = ids, id2 = rev(ids))
+    emr_vtrack.create("v1", "track1")
+    emr_vtrack.create("v2", "track1", id.map = id_map)
+    expect_equal(emr_vtrack.attr.id.map("v2"), id_map)
+
+    r1 <- emr_extract("v1", iterator = "track1", names = "value")
+    r2 <- emr_extract("v2", iterator = "track1", names = "value")
+    expect_false(isTRUE(all.equal(r1, r2)))
+
+    emr_vtrack.attr.id.map("v1", id_map)
+    expect_equal(emr_extract("v1", iterator = "track1", names = "value"), r2)
+
+    emr_vtrack.attr.id.map("v1", NULL)
+    expect_null(emr_vtrack.attr.id.map("v1"))
+    expect_equal(emr_extract("v1", iterator = "track1", names = "value"), r1)
+})
+
+test_that("emr_vtrack.attr.func and emr_vtrack.attr.time.shift accept NULL", {
+    emr_vtrack.clear()
+    emr_vtrack.create("v1", "track1", func = "max", time.shift = c(-10, 20))
+    emr_vtrack.attr.func("v1", NULL)
+    expect_null(emr_vtrack.attr.func("v1"))
+    emr_vtrack.attr.time.shift("v1", NULL)
+    expect_null(emr_vtrack.attr.time.shift("v1"))
+
+    emr_vtrack.create("v2", "track1")
+    expect_equal(emr_extract("v1", iterator = "track2", names = "value"), emr_extract("v2", iterator = "track2", names = "value"))
+})
+
 test_that("emr_vtrack.attr.filter works", {
     emr_vtrack.clear()
     emr_vtrack.create("v1", "track1")

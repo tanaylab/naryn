@@ -489,6 +489,11 @@ emr_vtrack.attr.src <- function(vtrack, src) {
         .emr_call("emr_check_vtrack_attr_src", src, .emr_env())
         emr_vtrack.rm(vtrack)
         vtrack.var$src <- src
+
+        if (is_logical_vtrack) {
+            vtrack.var$params <- vtrack.var$logical$params
+            vtrack.var$logical <- NULL
+        }
     }
 
     .naryn$EMR_VTRACKS[[vtrack]] <- vtrack.var
@@ -540,7 +545,7 @@ emr_vtrack.attr.params <- function(vtrack, params) {
             return(vtrack.var$params)
         }
     } else if (is_logical_vtrack) {
-        vtrack.var$logical$params <- params
+        .naryn$EMR_VTRACKS[[vtrack]]$logical["params"] <- list(params)
         params <- .emr_vtrack_calc_logical_params(vtrack.var$logical$src, params)
     }
 
@@ -609,10 +614,10 @@ emr_vtrack.attr.id.map <- function(vtrack, id.map) {
     }
 
     if (missing(id.map)) {
-        vtrack.var$id.map
+        vtrack.var$id_map
     } else {
         .emr_call("emr_check_vtrack_attr_id_map", id.map, .emr_env())
-        .naryn$EMR_VTRACKS[[vtrack]]["id.map"] <- list(id.map)
+        .naryn$EMR_VTRACKS[[vtrack]]["id_map"] <- list(id.map)
         return(NULL)
     }
 }

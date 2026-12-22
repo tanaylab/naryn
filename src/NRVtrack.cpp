@@ -58,6 +58,9 @@ SEXP emr_check_vtrack_attr_func(SEXP _func, SEXP _envir) {
     try {
         Naryn naryn(_envir);
 
+        if (Rf_isNull(_func))
+            rreturn(R_NilValue);
+
         // check the arguments
         if (!Rf_isString(_func) || Rf_length(_func) != 1)
             verror("The value of 'func' must be a string");
@@ -81,6 +84,9 @@ SEXP emr_check_vtrack_attr_func(SEXP _func, SEXP _envir) {
 SEXP emr_check_vtrack_attr_time_shift(SEXP _tshift, SEXP _envir) {
     try {
         Naryn naryn(_envir);
+
+        if (Rf_isNull(_tshift))
+            rreturn(R_NilValue);
 
         // check the arguments
         if (!(Rf_isReal(_tshift) || Rf_isInteger(_tshift)) ||
