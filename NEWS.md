@@ -16,6 +16,7 @@
 * A warning about a corrupted file no longer leaves the db locked when it is caught by `tryCatch` or turned into an error.
 * Rewriting `entries.yaml` keeps its group and follows a link. Waiting for another session that writes to it can be interrupted.
 * The `.ids` file is written to a temporary file and renamed, under a lock. It was truncated while other sessions had it mapped to their memory.
+* Attributes with an empty value are kept when another attribute of the track is set and when the db is reloaded. Older versions can still read the attributes files, but drop the attributes with an empty value when they change or reload them.
 * All the sessions that write to a db should use this version: an older one can still overwrite the changes of others.
 
 # naryn 2.7.5

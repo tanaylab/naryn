@@ -1658,6 +1658,12 @@ void EMRDb::set_tracks_attrs(const vector<string> &tracks, const vector<string> 
                 const char *fname = idx_fname.second.c_str();
                 TrackAttrs track_attrs = EMRTrack::load_attrs(track.c_str(), fname);
 
+                // before 2.7.6 the file of the track did not hold the attributes with an empty value
+                for (const auto &attr : m_track2attrs[db_id][track]) {
+                    if (attr.second.empty())
+                        track_attrs.insert(attr);
+                }
+
                 if (vals)
                     track_attrs[attrs[idx_fname.first]] = (*vals)[idx_fname.first];
                 else

@@ -403,3 +403,25 @@ test_that("the ids file is replaced, for the sessions that have it mapped to the
     expect_equal(readBin(old, "raw", 1000), content)
     expect_equal(file.size(ids_file), length(content) + 2 * 4)
 })
+
+test_that("attributes with an empty value are kept", {
+    db <- fresh_db("lock_db_attrs_empty")
+    attrs_file <- file.path(db, ".ta.attrs")
+    attrs <- data.frame(track = "ta", attr = c("b", "e"), value = c("v", ""))
+    emr_track.attr.set("ta", "e", "")
+    unlink(attrs_file) # versions before 2.7.6 did not write the attribute to it
+    emr_track.attr.set("ta", "b", "v")
+    expect_equal(emr_track.attr.export(), attrs)
+    emr_db.reload()
+    expect_equal(emr_track.attr.export(), attrs)
+
+    # what these versions can read comes first
+    expect_equal(
+        readBin(attrs_file, "raw", 100),
+        c(charToRaw("b"), as.raw(0), charToRaw("v"), as.raw(c(0, 0xff)), charToRaw("e"), as.raw(0), charToRaw("-"), as.raw(0))
+    )
+
+    emr_track.attr.rm("ta", "e")
+    emr_db.reload()
+    expect_equal(emr_track.attr.export(), attrs[1, ])
+})
