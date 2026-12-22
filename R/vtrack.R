@@ -82,6 +82,12 @@
     return(params)
 }
 
+.emr_vtrack_check_params <- function(params) {
+    if (!length(params) == 1 && any(is.na(params))) {
+        stop("Invalid params used for vtrack. NA cannot be used as params together with other values")
+    }
+}
+
 #' Generate a default name for a virtual track
 #'
 #' Given virtual track parameters, generate a name with the following format:
@@ -395,9 +401,7 @@ emr_vtrack.create <- function(vtrack, src, func = NULL, params = NULL, keepref =
         stop(sprintf("Filter %s already exists (you cannot create a virtual track named as an existing filter)", vtrack), call. = FALSE)
     }
 
-    if (!length(params) == 1 && any(is.na(params))) {
-        stop("Invalid params used for vtrack. NA cannot be used as params together with other values")
-    }
+    .emr_vtrack_check_params(params)
 
     logical <- NULL
 
@@ -542,7 +546,11 @@ emr_vtrack.attr.params <- function(vtrack, params) {
         } else {
             return(vtrack.var$params)
         }
-    } else if (is_logical_vtrack) {
+    }
+
+    .emr_vtrack_check_params(params)
+
+    if (is_logical_vtrack) {
         .naryn$EMR_VTRACKS[[vtrack]]$logical["params"] <- list(params)
         params <- .emr_vtrack_calc_logical_params(vtrack.var$logical$src, params)
     }

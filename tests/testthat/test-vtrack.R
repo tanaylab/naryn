@@ -518,6 +518,15 @@ test_that("emr_vtrack.attr.params works", {
     expect_equal(emr_vtrack.attr.params("v1"), 26)
 })
 
+test_that("emr_vtrack.attr.params does not accept NA together with other values", {
+    emr_vtrack.clear()
+    emr_vtrack.create("v1", "ph1", params = 15)
+    expect_error(emr_vtrack.attr.params("v1", c(15, NA)), "NA cannot be used as params together with other values")
+    expect_equal(emr_vtrack.attr.params("v1"), 15)
+    emr_vtrack.attr.params("v1", NA)
+    expect_true(is.na(emr_vtrack.attr.params("v1")))
+})
+
 test_that("emr_vtrack.attr.keepref works", {
     emr_vtrack.clear()
     emr_vtrack.create("v1", "track1")
