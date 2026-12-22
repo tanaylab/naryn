@@ -171,7 +171,7 @@ emr_vtrack.create_from_name <- function(vtrack_name) {
     }
 
     if (length(vtrack_name) > 1) {
-        return(purrr::map(emr_vtrack.create_from_name, vtrack_name))
+        return(purrr::map_chr(vtrack_name, emr_vtrack.create_from_name))
     }
 
     # src
@@ -186,8 +186,7 @@ emr_vtrack.create_from_name <- function(vtrack_name) {
     }
 
     # params
-    parsed_str <- stringr::str_match(vtrack_name, "\\bparams_(.+?)\\.kr")
-    parsed_str[, 2] <- gsub("\\..+", "", parsed_str[, 2])
+    parsed_str <- stringr::str_match(vtrack_name, "\\.func_.*params_((?:minus|[0-9._])+)\\.kr[TF]")
     if (is.na(parsed_str[, 2])) {
         params_list <- NULL
     } else {
@@ -203,8 +202,7 @@ emr_vtrack.create_from_name <- function(vtrack_name) {
     }
 
     # time shift
-    parsed_str <- stringr::str_match(vtrack_name, "\\.ts_(.+)")
-    parsed_str[, 2] <- gsub("\\..+", "", parsed_str[, 2])
+    parsed_str <- stringr::str_match(vtrack_name, "\\.ts_((?:minus|[0-9._])+)(?:\\.filter_|$)")
     if (is.na(parsed_str[, 2])) {
         time_shift <- NULL
     } else {

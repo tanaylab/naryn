@@ -767,6 +767,33 @@ test_that("emr_vtrack.from_name works with filter and time shift", {
 })
 
 
+test_that("emr_vtrack.from_name works with a vector of names", {
+    emr_vtrack.clear()
+    names <- c(emr_vtrack.name("track2", func = "max"), emr_vtrack.name("track1", func = "min", time.shift = 10))
+    expect_equal(emr_vtrack.create_from_name(names), names)
+    expect_equal(emr_vtrack.attr.src(names[1]), "track2")
+    expect_equal(emr_vtrack.attr.func(names[2]), "min")
+    expect_equal(emr_vtrack.attr.time.shift(names[2]), 10)
+})
+
+test_that("emr_vtrack.from_name restores the arguments", {
+    emr_vtrack.clear()
+    emr_filter.create("filter1", "track2", keepref = TRUE)
+    withr::defer(emr_filter.rm("filter1"))
+    args <- list(
+        list(src = "track2", func = "quantile", params = 0.5),
+        list(src = "track2", func = "quantile", params = 0.25, time.shift = c(-10.5, 20), filter = "filter1"),
+        list(src = "ph1", params = c(2, 3)),
+        list(src = "ph1", func = "exists", params = c(-1, 15), time.shift = -5)
+    )
+    for (a in args) {
+        name <- do.call(emr_vtrack.name, a)
+        emr_vtrack.create_from_name(name)
+        do.call(emr_vtrack.create, c(vtrack = "v1", a))
+        expect_equal(.naryn$EMR_VTRACKS[[name]], .naryn$EMR_VTRACKS$v1)
+    }
+})
+
 test_that("emr_vtrack.name generates the correct name for a virtual track", {
     # Test with all parameters provided
     name <- emr_vtrack.name(src = "test_src", func = "test_func", params = c(1, 2, 3), keepref = TRUE, time.shift = 1.5, id.map = NULL, filter = "filter1")

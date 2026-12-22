@@ -69,6 +69,7 @@ get_params_str <- function(params) {
 
 emr_vtrack.parse_params <- function(params_str) {
     params <- strsplit(params_str, "_")[[1]]
+    params <- gsub("minus", "-", params)
     params <- as.numeric(params)
     return(params)
 }
