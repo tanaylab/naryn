@@ -1,7 +1,3 @@
-.emr_track.attrs.fname <- function(track) {
-    paste0(.emr_track.dir(track), "/.", track, ".attrs")
-}
-
 #' Returns attributes values of tracks
 #'
 #' Returns attributes values of tracks.

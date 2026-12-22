@@ -58,7 +58,7 @@ void FileUtils::move_file(const char *src, const char *tgt) {
                 TGLError(olderrno, "Error removing file %s: %s", src, strerror(olderrno));
             }
         } else
-            TGLError(errno, "Error moving file %s to %s: %s\n", src, tgt);
+            TGLError(errno, "Error moving file %s to %s: %s\n", src, tgt, strerror(errno));
     }
 }
 

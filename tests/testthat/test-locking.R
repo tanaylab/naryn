@@ -259,6 +259,7 @@ test_that("waiting for the lock of the entries can be interrupted", {
 test_that("a logical track whose file cannot be accessed stays in the list", {
     db <- fresh_db("lock_db_logical_no_access")
     emr_track.logical.create(c("l1", "l2", "l3"), rep("ta", 3), vector("list", 3))
+    emr_track.attr.set("ta", "a", "v")
     logical_dir <- file.path(db, "logical")
     expect_equal(format(file.info(logical_dir)$mode), "770")
     Sys.chmod(logical_dir, "0600")
@@ -382,6 +383,111 @@ test_that("a reload keeps the attributes of a track that is added while it runs"
     emr_db.unload()
     emr_db.connect(db)
     expect_equal(emr_track.attr.get("tc", "a"), "v")
+})
+
+test_that("records added to a track by concurrent sessions are all kept", {
+    skip_on_cran()
+    db <- fresh_db("lock_db_addto")
+    write_concurrently(db, function(i) {
+        for (j in 1:15) emr_track.addto("ta", data.frame(id = i + 1, time = j, value = j))
+    })
+    expect_equal(emr_track.info("ta")$num.vals, 1 + 15 * length(writers))
+})
+
+test_that("only one of the concurrent sessions creates a track", {
+    skip_on_cran()
+    db <- fresh_db("lock_db_create_once")
+    created <- withr::local_tempdir()
+    write_concurrently(db, function(i) {
+        for (j in 1:20) {
+            track <- paste0("t", j)
+            df <- data.frame(id = 1, time = 1, value = i)
+            res <- try(emr_track.import(track, space = "global", categorical = FALSE, src = df), silent = TRUE)
+            if (!inherits(res, "try-error")) file.create(file.path(created, paste0(track, ".", i)))
+        }
+    })
+    expect_setequal(list.files(created), paste0("t", 1:20, ".", sapply(paste0("t", 1:20), emr_track.unique)))
+})
+
+test_that("concurrent changes of the same tracks neither wait forever nor leave traces of removed tracks", {
+    skip_on_cran()
+    db1 <- fresh_db("lock_db_mix1")
+    db2 <- fresh_db("lock_db_mix2")
+    unlink(file.path(db2, c("ta.nrtrack", "tb.nrtrack", ".naryn")))
+    df <- data.frame(id = 1, time = 1, value = 1)
+    jobs <- lapply(writers, function(i) {
+        parallel::mcparallel({
+            dbs <- if (i %% 2) c(db1, db2) else c(db2, db1)
+            emr_db.unload()
+            emr_db.connect(dbs)
+            for (j in 1:30) {
+                track <- paste0("t", j %% 3)
+                other <- paste0("t", (j + i) %% 3)
+                try(emr_track.import(track, space = dbs[1 + j %% 2], categorical = FALSE, src = df), silent = TRUE)
+                try(emr_track.attr.set(track, "a", "v"), silent = TRUE)
+                try(emr_track.addto(track, data.frame(id = i, time = 1 + j, value = 1)), silent = TRUE)
+                try(emr_track.mv(track, other, space = dbs[1 + i %% 2]), silent = TRUE)
+                try(emr_track.rm(other, force = TRUE), silent = TRUE)
+            }
+            TRUE
+        })
+    })
+    for (job in jobs) expect_true(collect_process(job, timeout = 120))
+
+    for (db in c(db1, db2)) {
+        emr_db.unload()
+        emr_db.connect(db)
+        expect_setequal(sprintf("%s.nrtrack", emr_track.ls()), list.files(db, "\\.nrtrack$"))
+        attrs <- emr_track.attr.export()
+        expect_true(all(attrs$track %in% emr_track.ls()))
+        emr_db.reload()
+        expect_equal(emr_track.attr.export(), attrs)
+        files <- list.files(db, "^\\.t.*\\.attrs$", all.files = TRUE)
+        expect_setequal(files, sprintf(".%s.attrs", attrs$track))
+    }
+})
+
+test_that("a new track does not get the attributes of a removed or a renamed one", {
+    fresh_db("lock_db_attrs_rm")
+    df <- data.frame(id = 1, time = 1, value = 1)
+    emr_track.logical.create(c("l1", "l2", "l3"), rep("tb", 3), vector("list", 3))
+    tracks <- c("ta", "tb", "l1", "l2", "l3")
+    emr_track.attr.set(tracks, rep("a", 5), c("ta", "tb", "l1", "l2", "l3"))
+    emr_track.var.set("l2", "x", 1)
+
+    emr_track.rm("ta", force = TRUE)
+    emr_track.logical.rm("l1", force = TRUE)
+    emr_track.mv("l2", "l4")
+    emr_track.mv("tb", "tc") # l3 and l4 depend on it
+
+    for (track in c("ta", "tb")) emr_track.import(track, space = "global", categorical = FALSE, src = df)
+    for (track in c("l1", "l2")) emr_track.logical.create(track, "ta")
+
+    attrs <- data.frame(track = c("l3", "l4", "tc"), attr = "a", value = c("l3", "l2", "tb"))
+    expect_equal(emr_track.attr.export(), attrs)
+    emr_db.reload()
+    expect_equal(emr_track.attr.export(), attrs)
+    expect_equal(emr_track.logical.info("l4")$source, "tc")
+    expect_equal(emr_track.var.get("l4", "x"), 1)
+})
+
+test_that("a track is not moved to the name of an existing one", {
+    fresh_db("lock_db_mv_exists")
+    emr_track.logical.create(c("l1", "l2"), rep("ta", 2), vector("list", 2))
+    expect_error(emr_track.mv("l1", "l2"), "Track l2 already exists")
+    expect_error(emr_track.mv("l1", "tb"), "Track tb already exists")
+    expect_error(emr_track.mv("tb", "l1"), "Track l1 already exists")
+    expect_setequal(emr_track.ls(), c("ta", "tb", "l1", "l2"))
+})
+
+test_that("a track that cannot be moved raises the reason", {
+    db1 <- fresh_db("lock_db_mv_error1")
+    db2 <- fresh_db("lock_db_mv_error2")
+    unlink(file.path(db2, c("ta.nrtrack", "tb.nrtrack")))
+    emr_db.reload()
+    emr_db.connect(c(db1, db2))
+    dir.create(file.path(db2, "ta.nrtrack"))
+    expect_error(emr_track.mv("ta", "ta", space = db2), "Error moving file .*: Is a directory")
 })
 
 test_that("the ids file is replaced, for the sessions that have it mapped to their memory", {

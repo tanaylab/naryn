@@ -41,6 +41,7 @@ SEXP emr_track_mv(SEXP _srctrack, SEXP _tgttrack, SEXP _db_id, SEXP _envir)
 		const char *src_trackname = CHAR(STRING_ELT(_srctrack, 0));
 		const char *tgt_trackname = CHAR(STRING_ELT(_tgttrack, 0));
         const EMRDb::TrackInfo *src_track_info = g_db->track_info(src_trackname);
+        string src_db_id;
         string db_id;
         int db_idx;
         bool mv_to_override = false;
@@ -50,8 +51,10 @@ SEXP emr_track_mv(SEXP _srctrack, SEXP _tgttrack, SEXP _db_id, SEXP _envir)
 
         EMRDb::check_track_name(tgt_trackname);
 
+        src_db_id = src_track_info->db_id;
+
         if (Rf_isNull(_db_id))
-            db_id = src_track_info->db_id;
+            db_id = src_db_id;
 
         else {
             db_id = CHAR(Rf_asChar(_db_id));
@@ -61,6 +64,12 @@ SEXP emr_track_mv(SEXP _srctrack, SEXP _tgttrack, SEXP _db_id, SEXP _envir)
                verror("%s directory is not set", db_id.c_str());
             }
         }
+
+        auto locks = g_db->lock_tracks({src_db_id, db_id}, true);
+
+        src_track_info = g_db->track_info(src_trackname);
+        if (!src_track_info || src_track_info->db_id != src_db_id)
+            verror("Track %s does not exist", src_trackname);
 
         if ((strcmp(tgt_trackname, g_db->dob_trackname()) == 0) && (g_db->get_db_idx(db_id) != 0)) {
             verror("Can not override %s track", g_db->dob_trackname());
@@ -88,6 +97,7 @@ SEXP emr_track_mv(SEXP _srctrack, SEXP _tgttrack, SEXP _db_id, SEXP _envir)
 
         g_db->unload_track(src_trackname, true);
         g_db->load_track(tgt_trackname, db_id);
+        g_db->move_track_attrs(src_db_id, src_trackname, db_id, tgt_trackname);
         
 	} catch (TGLException &e) {
 		rerror("%s", e.msg());
@@ -119,12 +129,20 @@ SEXP emr_track_rm(SEXP _track, SEXP _update, SEXP _envir)
             verror("Track %s does not exist", trackname);
         }
 
+        string db_id = track_info->db_id;
+        auto locks = g_db->lock_tracks({db_id}, true);
+
+        track_info = g_db->track_info(trackname);
+        if (!track_info || track_info->db_id != db_id)
+            verror("Track %s does not exist", trackname);
+
         vdebug("Removing track file %s\n", track_info->filename.c_str());
         if (unlink(track_info->filename.c_str())){
             verror("Deleting file %s: %s", track_info->filename.c_str(), strerror(errno));
         }
 
         g_db->unload_track(trackname, true, !Rf_asLogical(_update));
+        g_db->remove_track_attrs(db_id, trackname);
 
         } catch (TGLException &e) {
 		rerror("%s", e.msg());

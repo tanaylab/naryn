@@ -17,6 +17,10 @@
 * Rewriting `entries.yaml` keeps its group and follows a link. Waiting for another session that writes to it can be interrupted.
 * The `.ids` file is written to a temporary file and renamed, under a lock. It was truncated while other sessions had it mapped to their memory.
 * Attributes with an empty value are kept when another attribute of the track is set and when the db is reloaded. Older versions can still read the attributes files, but drop the attributes with an empty value when they change or reload them.
+* `emr_track.addto` no longer loses the records that another session adds to the track at the same time. Only one of several sessions that create a track of the same name succeeds, unless `override = TRUE`.
+* `emr_track.rm`, `emr_track.mv` and `emr_track.logical.rm` remove the attributes of the old name, so a new track of that name does not get them. Attributes that were left by older versions are removed by `emr_db.reload`.
+* `emr_track.mv` of a logical track keeps its variables, fails if there is a track of the new name (the logical track was removed), and accepts a `space` with upper case letters.
+* Fixed the error message of `emr_track.mv` when the file of the track cannot be moved.
 * All the sessions that write to a db should use this version: an older one can still overwrite the changes of others.
 
 # naryn 2.7.5

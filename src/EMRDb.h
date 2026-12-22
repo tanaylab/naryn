@@ -2,6 +2,7 @@
 #define EMRDB_H_INCLUDED
 
 #include <map>
+#include <memory>
 #include <set>
 #include <sys/mman.h>
 #include <unordered_map>
@@ -13,6 +14,7 @@
 #include "HashFunc.h"
 #include "naryn.h"
 #include "EMRLogicalTrack.h"
+#include "EMRTrackData.h"
 
 using namespace std;
 
@@ -141,6 +143,36 @@ public:
     void set_tracks_attrs(const vector<string> &tracks, const vector<string> &attrs,
                           const vector<string> *vals);
 
+    // Writer locks that are held until the end of the scope. Taken by the order they are given.
+    class WriterLocks {
+    public:
+        WriterLocks(EMRDb &db, const vector<string> &filenames);
+        ~WriterLocks() { release(); }
+        WriterLocks(const WriterLocks &) = delete;
+        WriterLocks &operator=(const WriterLocks &) = delete;
+
+    private:
+        EMRDb      &m_db;
+        vector<int> m_fds;
+
+        void release();
+    };
+
+    // Keeps other sessions from creating, replacing, moving or removing tracks of the dbs and, if
+    // with_attrs, from changing their attributes. Reads the current state of what is locked.
+    unique_ptr<WriterLocks> lock_tracks(const set<string> &db_ids, bool with_attrs);
+
+    // Raises an error if the track may not be written to db_id. Returns true if it is going to
+    // override the track of another db.
+    bool check_track_write(const string &track, const string &db_id, bool override);
+
+    // Writes the track file and adds the track to the db
+    void write_track(const string &track, const string &db_id, bool categorical, EMRTrackData<float> &data, bool override);
+
+    // The attributes of the dbs must be locked (see lock_tracks)
+    void remove_track_attrs(const string &db_id, const string &track);
+    void move_track_attrs(const string &src_db_id, const string &src_track, const string &tgt_db_id, const string &tgt_track);
+
     unsigned id(uint64_t idx);
     uint64_t id2idx(unsigned id);  // returns id index given id
     bool id_exists(unsigned id);
@@ -258,6 +290,13 @@ protected:
 
     // Loads track attributes file. If corrupted or missing, recreates it.
     void load_tracks_attrs(string db_id);
+
+    // Reads the track list of the db (and of the logical tracks, if they are in this db), whether or
+    // not the timestamps of the files have changed
+    void reread_track_lists(const string &db_id);
+
+    // Writes the attributes file of a track, and the attributes to memory
+    void save_track_attrs(const string &db_id, const string &track, const string &filename, const TrackAttrs &attrs);
 
     // Writes the attributes in memory into the tracks attributes file.
     void update_tracks_attrs_file(string db_id);

@@ -657,7 +657,7 @@ emr_track.mv <- function(src, tgt, space = NULL) {
     .emr_checkroot()
 
     if (!is.null(space)) {
-        space <- tolower(space)
+        space <- ._emr_backward_comp_space(space)
 
         if (emr_track.logical.exists(src) && space != .naryn$EMR_GROOT) {
             stop("cannot move logical tracks out of global space")
@@ -676,46 +676,39 @@ emr_track.mv <- function(src, tgt, space = NULL) {
         stop(sprintf("Filter %s already exists", tgt), call. = FALSE)
     }
 
-    attrs <- emr_track.attr.export(src)
+    if (emr_track.logical.exists(tgt) || (emr_track.logical.exists(src) && emr_track.exists(tgt))) {
+        stop(sprintf("Track %s already exists", tgt), call. = FALSE)
+    }
 
     if (emr_track.logical.exists(src)) {
-        ltrack <- emr_track.logical.info(src)
-        emr_track.logical.rm(src, force = TRUE)
-        emr_track.logical.create(tgt, ltrack$source, ltrack$values)
+        recreate_logical_track(src, tgt, emr_track.logical.info(src)$source)
         dirname1 <- .emr_track.logical.var.dir(src)
         dirname2 <- .emr_track.logical.pyvar.dir(src)
+        tgt_dirname1 <- .emr_track.logical.var.dir(tgt)
+        tgt_dirname2 <- .emr_track.logical.pyvar.dir(tgt)
     } else {
         # when moving a physical track we need
         # to move all the ltracks which depend
         # on it
-        db_id <- ._emr_backward_comp_space(space)
-
         dependent_ltracks <- get_dependent_ltracks(src)
         dirname1 <- .emr_track.var.dir(src)
         dirname2 <- .emr_track.pyvar.dir(src)
 
-        .emr_call("emr_track_mv", src, tgt, db_id, .emr_env())
+        .emr_call("emr_track_mv", src, tgt, space, .emr_env())
 
         for (ltrack in dependent_ltracks) {
-            ltrack_info <- emr_track.logical.info(ltrack)
-            emr_track.logical.rm(ltrack, force = TRUE, rm_vars = FALSE)
-            emr_track.logical.create(ltrack, tgt, ltrack_info$values)
+            recreate_logical_track(ltrack, ltrack, tgt)
         }
+        tgt_dirname1 <- .emr_track.var.dir(tgt)
+        tgt_dirname2 <- .emr_track.pyvar.dir(tgt)
     }
 
     if (file.exists(dirname1)) {
-        .emr_dir.mv(dirname1, .emr_track.var.dir(tgt))
+        .emr_dir.mv(dirname1, tgt_dirname1)
     }
 
     if (file.exists(dirname2)) {
-        .emr_dir.mv(dirname2, .emr_track.pyvar.dir(tgt))
-    }
-
-    # if track has atributes - move them as well
-    if (nrow(attrs) > 0) {
-        purrr::walk2(attrs$attr, attrs$value, ~ {
-            emr_track.attr.set(tgt, .x, .y)
-        })
+        .emr_dir.mv(dirname2, tgt_dirname2)
     }
 }
 
@@ -919,12 +912,6 @@ remove_track <- function(track, force = TRUE, update = TRUE) {
     }
 
     if (answer == "Y" || answer == "YES") {
-        attr_fname <- .emr_track.attrs.fname(track)
-        if (file.exists(attr_fname)) {
-            unlink(attr_fname)
-        }
-
-
         dirname1 <- .emr_track.var.dir(track)
         dirname2 <- .emr_track.pyvar.dir(track)
 
