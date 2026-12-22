@@ -259,6 +259,9 @@ emr_vtrack.create_from_name <- function(vtrack_name) {
 #' Both 'time.shift' parameter and 'time.shift' column within 'id.map' may be
 #' used simultaneously. In this case the time shifts are applied sequentially.
 #'
+#' A filter whose source is the virtual track uses the time shift of the virtual
+#' track when it has no 'time.shift' of its own.
+#'
 #' At the next step values from the data source 'src' that fall into the new
 #' id-time interval and pass the 'filter' are collected. 'src' may be either a
 #' track name or a list of two members: ID-Time Values table (see "User

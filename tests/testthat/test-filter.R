@@ -1554,3 +1554,56 @@ test_that("expiration on a virtual track which has to be extracted is not allowe
     expect_false(emr_filter.exists("vt"))
     expect_equal(emr_filter.attr.val("f1"), 5)
 })
+
+test_that("filter on a virtual track without time.shift uses the time.shift of the virtual track", {
+    load_vtrack_filter_db()
+    withr::defer(clean_logical_tracks())
+    emr_track.logical.create("l_alias", "t_some")
+    emr_track.logical.create("l_vals", "t_some", c(5, 7))
+
+    for (src in c("t_some", "l_alias", "l_vals")) {
+        for (time.shift in list(1, -1, c(-1, 1), c(0, 2))) {
+            emr_vtrack.create("vt", src, time.shift = time.shift)
+            expected <- vtrack_points("vt", "t_all")
+            expect_gt(nrow(expected), 0)
+
+            for (keepref in c(FALSE, TRUE)) {
+                emr_filter.create("f", "vt", keepref = keepref)
+                emr_filter.create("f_val", "vt", keepref = keepref, val = c(5, 6))
+                expect_equal(filter_points("f", "t_all"), expected)
+                expect_equal(filter_points("f_val", "t_all"), expected)
+            }
+            expect_equal(filter_points("vt", "t_all"), expected)
+
+            # the filter itself is not changed
+            expect_null(emr_filter.attr.time.shift("f"))
+        }
+    }
+
+    emr_vtrack.create("vt", "t_some")
+    emr_filter.create("f", "vt")
+    before <- filter_points("f", "t_all")
+    emr_vtrack.attr.time.shift("vt", 1)
+    expect_equal(filter_points("f", "t_all"), vtrack_points("vt", "t_all"))
+    expect_equal(filter_points("f", "t_all")$time, before$time - 1)
+})
+
+test_that("filter on a virtual track with time.shift works without an iterator", {
+    load_vtrack_filter_db()
+    emr_vtrack.create("vt", "t_some", time.shift = c(-1, 1))
+    emr_filter.create("f1", "vt")
+    emr_filter.create("f2", "t_some", time.shift = c(-1, 1))
+    expect_equal(emr_extract("t_all", keepref = TRUE, filter = "f1"), emr_extract("t_all", keepref = TRUE, filter = "f2"))
+})
+
+test_that("filter with expiration uses the time.shift of the virtual track", {
+    load_vtrack_filter_db()
+    emr_track.import("t_exp", space = "global", categorical = TRUE, src = data.frame(id = emr_track.ids("t_some")$id[1], time = c(1, 2, 4), value = 5))
+    emr_vtrack.create("vt", "t_exp", time.shift = 1)
+    emr_filter.create("f1", "vt", expiration = 1)
+    emr_filter.create("f2", "t_exp", time.shift = 1, expiration = 1)
+    expect_equal(filter_points("f1", "t_all")$time, 3)
+    expect_equal(filter_points("f1", "t_all"), filter_points("f2", "t_all"))
+
+    expect_error(emr_filter.create("f3", "vt", expiration = 1, keepref = TRUE), "'expiration' cannot be used")
+})

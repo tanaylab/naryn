@@ -64,6 +64,9 @@ When 'operator' is not "=", 'vals' must exist, and be of length 1.
 If both 'val' and 'expiration' are not 'NULL' then only values from 'val'
 vector are checked both in time window and expiration window.
 
+When 'src' is a virtual track with a time shift and 'time.shift' of the filter
+is 'NULL', the filter uses the time shift of the virtual track.
+
 Note: 'time.shift' can be used only when 'keepref' is 'FALSE'.
 Note:  A zero length vector is interpreted by R as NULL, so \code{val=c()} would create
 a filter which returns all the values of \code{src}
