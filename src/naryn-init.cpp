@@ -34,6 +34,8 @@ extern SEXP emr_check_filter_attr_time_shift(SEXP, SEXP);
 extern SEXP emr_check_filter_attr_expiration(SEXP, SEXP);
 extern SEXP emr_create_logical(SEXP, SEXP, SEXP, SEXP, SEXP);
 extern SEXP emr_remove_logical(SEXP, SEXP, SEXP);
+extern SEXP update_logical_tracks_file(SEXP);
+extern SEXP logical_track_vtrack(SEXP, SEXP);
 extern SEXP emr_is_logical(SEXP, SEXP);
 extern SEXP emr_logical_track_info(SEXP, SEXP);
 extern SEXP emr_expr_logical_tracks(SEXP, SEXP);
@@ -79,7 +81,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"emr_dbinit", (DL_FUNC) &emr_dbinit, 4},
     {"emr_dbreload", (DL_FUNC) &emr_dbreload, 1},
     {"emr_dbunload", (DL_FUNC) &emr_dbunload, 1},
-    {"emr_db_subset", (DL_FUNC) &emr_db_subset, 3},
+    {"emr_db_subset", (DL_FUNC) &emr_db_subset, 4},
     {"emr_db_subset_ids", (DL_FUNC) &emr_db_subset_ids, 1},
     {"emr_db_subset_info", (DL_FUNC) &emr_db_subset_info, 1},
     {"emr_track_exists", (DL_FUNC) &emr_track_exists, 3},
@@ -101,6 +103,8 @@ static const R_CallMethodDef CallEntries[] = {
      (DL_FUNC) &emr_check_filter_attr_expiration, 2},
     {"emr_create_logical", (DL_FUNC) &emr_create_logical, 5},
     {"emr_remove_logical", (DL_FUNC) &emr_remove_logical, 3},
+    {"update_logical_tracks_file", (DL_FUNC) &update_logical_tracks_file, 1},
+    {"logical_track_vtrack", (DL_FUNC) &logical_track_vtrack, 2},
     {"emr_is_logical", (DL_FUNC) &emr_is_logical, 2},
     {"emr_logical_track_info", (DL_FUNC) &emr_logical_track_info, 2},
     {"emr_expr_logical_tracks", (DL_FUNC) &emr_expr_logical_tracks, 2},
@@ -117,7 +121,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"C_emr_time2year", (DL_FUNC) &C_emr_time2year, 2},
     {"C_emr_date2time", (DL_FUNC) &C_emr_date2time, 2},
     {"emr_track_mv", (DL_FUNC) &emr_track_mv, 4},
-    {"emr_track_rm", (DL_FUNC) &emr_track_rm, 2},
+    {"emr_track_rm", (DL_FUNC) &emr_track_rm, 3},
     {"emr_track_info", (DL_FUNC) &emr_track_info, 2},
     {"emr_track_ids", (DL_FUNC) &emr_track_ids, 2},
     {"emr_track_unique", (DL_FUNC) &emr_track_unique, 2},
@@ -140,7 +144,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"emr_check_vtrack_attr_filter", (DL_FUNC) &emr_check_vtrack_attr_filter, 2},
     {NULL, NULL, 0}};
 
-void R_init_naryn(DllInfo *dll) {
+// R looks the function up by its C name
+extern "C" void R_init_naryn(DllInfo *dll) {
     R_registerRoutines(dll, NULL, CallEntries, NULL, NULL);
     R_useDynamicSymbols(dll, FALSE);
 }

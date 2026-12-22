@@ -231,7 +231,7 @@ emr_db.reload <- function() {
     success <- FALSE
     tryCatch(
         {
-            .emr_call("emr_dbreload", silent = TRUE)
+            .emr_call("emr_dbreload", .emr_env(), silent = TRUE)
             success <- TRUE
         },
         finally = {
