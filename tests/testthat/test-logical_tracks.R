@@ -1554,6 +1554,107 @@ test_that("emr_filter.attr.val changes work on logical track", {
     expect_equal(t1, t2)
 })
 
+# every way to reach the same filter should select the same points as emr_filter.create
+expect_same_filter <- function(filter, track, src, val = NULL, operator = "=") {
+    emr_filter.create("expected", src = src, val = val, operator = operator, keepref = TRUE)
+    expect_equal(emr_filter.attr.src(filter), src)
+    expect_equal(emr_filter.attr.val(filter), val)
+    expect_equal(emr_filter.info(filter)$operator, operator)
+    expect_equal(
+        emr_extract(track, iterator = track, filter = filter, keepref = TRUE, names = "val"),
+        emr_extract(track, iterator = track, filter = "expected", keepref = TRUE, names = "val")
+    )
+}
+
+test_that("emr_filter.attr.val changes the values selected by a filter on a logical track", {
+    emr_filter.clear()
+    withr::defer(clean_logical_tracks())
+
+    emr_track.logical.create("l1", "ph1", c(15, 16))
+    emr_filter.create("f1", src = "l1", val = 15, keepref = TRUE)
+    emr_filter.attr.val("f1", 16)
+    expect_same_filter("f1", "ph1", "l1", 16)
+    expect_equal(unique(emr_extract("ph1", iterator = "ph1", filter = "f1", keepref = TRUE)$ph1), 16)
+
+    # to values which are not in the logical track and back
+    emr_filter.attr.val("f1", 14)
+    expect_same_filter("f1", "ph1", "l1", 14)
+    expect_equal(nrow(emr_extract("ph1", iterator = "ph1", filter = "f1", keepref = TRUE)), 0)
+    emr_filter.attr.val("f1", 15)
+    expect_same_filter("f1", "ph1", "l1", 15)
+
+    emr_filter.attr.val("f1", NULL)
+    expect_same_filter("f1", "ph1", "l1")
+})
+
+test_that("emr_filter.attr.val works on a logical track without values", {
+    emr_filter.clear()
+    withr::defer(clean_logical_tracks())
+
+    emr_track.logical.create("alias", "ph1")
+    emr_filter.create("f1", src = "alias", val = 15, keepref = TRUE)
+    emr_filter.attr.val("f1", 16)
+    expect_same_filter("f1", "ph1", "alias", 16)
+
+    emr_track.logical.create("alias_num", "track0")
+    emr_filter.create("f2", src = "alias_num", val = 414, keepref = TRUE)
+    emr_filter.attr.val("f2", 700)
+    expect_same_filter("f2", "track0", "alias_num", 700)
+})
+
+test_that("emr_filter.attr.src works with a logical track without values", {
+    emr_filter.clear()
+    withr::defer(clean_logical_tracks())
+
+    emr_track.logical.create("alias", "ph1")
+    emr_track.logical.create("l1", "ph1", c(15, 16))
+
+    for (val in list(NULL, 15)) {
+        emr_filter.create("f1", src = "ph1", val = val, keepref = TRUE)
+        for (src in c("alias", "l1", "alias", "ph1", "l1", "ph1")) {
+            emr_filter.attr.src("f1", src)
+            expect_same_filter("f1", "ph1", src, val)
+        }
+    }
+
+    emr_track.logical.create("alias_num", "track0")
+    for (val in list(NULL, 414)) {
+        emr_filter.create("f2", src = "track0", val = val, keepref = TRUE)
+        for (src in c("alias_num", "track0")) {
+            emr_filter.attr.src("f2", src)
+            expect_same_filter("f2", "track0", src, val)
+        }
+    }
+})
+
+test_that("filter with an operator on a logical track selects only the values of the logical track", {
+    emr_filter.clear()
+    withr::defer(clean_logical_tracks())
+
+    emr_track.logical.create("l1", "ph1", c(14, 15, 16))
+    df <- emr_extract("ph1", keepref = TRUE, names = "val")
+
+    for (operator in c("<", "<=", ">", ">=")) {
+        for (val in c(10, 15, 20)) {
+            emr_filter.create("f1", src = "l1", val = val, operator = operator, keepref = TRUE)
+            expect_equal(emr_filter.info("f1")$operator, operator)
+            passed <- df[df$val %in% c(14, 15, 16) & match.fun(operator)(df$val, val), ]
+            expect_equal(emr_extract("ph1", iterator = "ph1", filter = "f1", keepref = TRUE)$ph1, passed$val)
+        }
+    }
+
+    expect_error(emr_filter.create("f1", src = "l1", operator = "<"), "one 'val'")
+    expect_error(emr_filter.create("f1", src = "l1", val = 15, operator = "!="), "not supported")
+
+    emr_filter.create("f1", src = "l1", val = 15, operator = ">", keepref = TRUE)
+    emr_filter.attr.val("f1", 14)
+    expect_same_filter("f1", "ph1", "l1", 14, ">")
+    emr_filter.attr.src("f1", "ph1")
+    expect_same_filter("f1", "ph1", "ph1", 14, ">")
+    emr_filter.attr.src("f1", "l1")
+    expect_same_filter("f1", "ph1", "l1", 14, ">")
+})
+
 # emr_track.info
 test_that("emr_track.info works for logical tracks", {
     withr::defer(clean_logical_tracks())

@@ -24,6 +24,7 @@
     if (!is.null(filter$logical)) {
         filter$src <- filter$logical$src
         filter$val <- filter$logical$val
+        filter$operator <- filter$logical$operator
     }
 
     filter$logical <- NULL
@@ -32,17 +33,45 @@
     filter
 }
 
-.emr_filter_calc_val_logical <- function(ltrack_name, val) {
-    ltrack_info <- emr_track.logical.info(ltrack_name)
+# Sets src, val and operator of a filter on a logical track (kept in
+# filter.var$logical) to the ones which should be applied on the source track
+.emr_filter_set_logical <- function(filter.var) {
+    logical <- filter.var$logical
+    ltrack_info <- emr_track.logical.info(logical$src)
+    val <- logical$val
+    operator <- logical$operator
+    src <- ltrack_info$source
 
-    if (is.null(val)) {
-        if (is.null(ltrack_info$values)) {
-            return(NULL)
+    # a logical track without values is only an alias. Invalid combinations of
+    # operator and val are left as they are in order to fail in the C++ code
+    if (!is.null(ltrack_info$values) &&
+        (operator == "=" || (operator %in% c("<", "<=", ">", ">=") && length(val) == 1))) {
+        # the values for a filter on a logical track
+        # are the intersection between the logical
+        # track's values, and the values requested
+        # to be filtered. which are then applied on
+        # the source track.
+        if (operator != "=") {
+            val <- ltrack_info$values[which(match.fun(operator)(ltrack_info$values, val))]
+            operator <- "="
+        } else if (is.null(val)) {
+            val <- ltrack_info$values
+        } else {
+            val <- intersect(val, ltrack_info$values)
         }
-        return(ltrack_info$values)
+
+        # when the user requests a filter with values
+        # outside the scope of the logical track, we
+        # need to simulate a filter which excludes
+        # all the data points in the track.
+        if (length(val) == 0) {
+            src <- data.frame(id = numeric(), time = numeric())
+            val <- NULL
+        }
     }
 
-    return(intersect(val, ltrack_info$values))
+    filter.var[c("src", "val", "operator")] <- list(src, val, operator)
+    filter.var
 }
 
 .emr_parse_exprs <- function(expr) {
@@ -176,6 +205,7 @@
                 .create_named_filter(
                     filter = .x,
                     src = vtrack_filters_result %>% dplyr::select(id, time, ref, value = !!.y) %>% na.omit(),
+                    keepref = orig_filter$keepref,
                     time.shift = orig_filter$time_shift,
                     val = orig_filter$val,
                     expiration = orig_filter$expiration,
@@ -191,6 +221,7 @@
                 vtrack <- emr_vtrack.info(orig_filter$src)
                 .create_named_filter(.x,
                     src = vtrack$src,
+                    keepref = orig_filter$keepref,
                     time.shift = orig_filter$time_shift,
                     expiration = orig_filter$expiration
                 )
@@ -214,6 +245,7 @@
         .emr_filter.create(
             filter = .x$filter,
             src = .x$src,
+            keepref = .x$keepref,
             time.shift = .x$time_shift,
             val = .x$val,
             expiration = .x$expiration,
@@ -458,12 +490,12 @@ emr_filter.create <- function(filter, src, keepref = FALSE, time.shift = NULL, v
     .emr_checkroot()
     if (is.character(src) && length(src) > 1 || (!is.null(filter) && length(filter) > 1)) {
         if (is.null(filter)) {
-            return(purrr::map_chr(src, ~ emr_filter.create(filter = NULL, src = .x, keepref = keepref, time.shift = time.shift, val = val, expiration = expiration)))
+            return(purrr::map_chr(src, ~ .emr_filter.create(filter = NULL, src = .x, keepref = keepref, time.shift = time.shift, val = val, expiration = expiration, operator = operator, use_values = use_values)))
         } else {
             if (length(filter) != length(src)) {
                 stop("'filter' and 'src' should have the same length.", call. = FALSE)
             }
-            return(purrr::map2_chr(filter, src, ~ emr_filter.create(filter = .x, src = .y, keepref = keepref, time.shift = time.shift, val = val, expiration = expiration)))
+            return(purrr::map2_chr(filter, src, ~ .emr_filter.create(filter = .x, src = .y, keepref = keepref, time.shift = time.shift, val = val, expiration = expiration, operator = operator, use_values = use_values)))
         }
     }
 
@@ -506,32 +538,7 @@ emr_filter.create <- function(filter, src, keepref = FALSE, time.shift = NULL, v
     logical <- NULL
 
     if (is.character(src) && emr_track.logical.exists(src)) {
-        logical$src <- src
-        logical$val <- val
-
-        ltrack_info <- emr_track.logical.info(src)
-        if (is.null(ltrack_info$values)) {
-            src <- ltrack_info$source
-        } else {
-            # the values for a filter on a logical track
-            # are the intersection between the logical
-            # track's values, and the values requested
-            # to be filtered. which are then applied on
-            # the source track.
-            val <- .emr_filter_calc_val_logical(src, val)
-            src <- ltrack_info$source
-
-            # when the user requests a filter with values
-            # outside the scope of the logical track, we
-            # need to simulate a filter which excludes
-            # all the data points in the track. This does
-            # not  apply to  logical tracks  for  numeric
-            # physical tracks which only serve as an alias
-            if (length(val) == 0 && emr_track.info(logical$src)$categorical) {
-                src <- data.frame(id = numeric(), time = numeric())
-                val <- NULL
-            }
-        }
+        logical <- list(src = src, val = val, operator = operator)
     }
 
     vtrack <- NULL
@@ -544,6 +551,9 @@ emr_filter.create <- function(filter, src, keepref = FALSE, time.shift = NULL, v
     }
 
     var <- list(src = src, time_shift = time.shift, keepref = keepref, val = val, expiration = expiration, logical = logical, operator = operator, vtrack = vtrack, use_values = use_values)
+    if (!is.null(logical)) {
+        var <- .emr_filter_set_logical(var)
+    }
 
     # filters on vtracks are created lazily on extract
     if (is.null(vtrack)) {
@@ -605,27 +615,23 @@ emr_filter.attr.src <- function(filter, src) {
         }
     } else if (is.character(src) && emr_track.logical.exists(src)) {
         emr_filter.rm(filter)
-        filter.var$logical$src <- src
 
         if (!is_logical_filter) {
-            filter.var$logical$val <- filter.var$val
+            filter.var$logical <- list(val = filter.var$val, operator = filter.var$operator)
         }
 
-        filter.var$val <- .emr_filter_calc_val_logical(src, filter.var$logical$val)
-        ltrack_info <- emr_track.logical.info(src)
-        filter.var$src <- ltrack_info$source
-
-        if (length(filter.var$val) == 0) {
-            filter.var$src <- data.frame(id = numeric(), time = numeric())
-            filter.var$val <- NULL
-        }
+        filter.var$logical$src <- src
+        filter.var <- .emr_filter_set_logical(filter.var)
     } else {
-        .emr_call("emr_check_filter_attr_src", src, .emr_env())
+        if (!(is.character(src) && emr_vtrack.exists(src))) {
+            .emr_call("emr_check_filter_attr_src", src, .emr_env())
+        }
         emr_filter.rm(filter)
         filter.var$src <- src
 
         if (is_logical_filter) {
             filter.var$val <- filter.var$logical$val
+            filter.var$operator <- filter.var$logical$operator
             filter.var$logical <- NULL
         }
     }
@@ -704,19 +710,13 @@ emr_filter.attr.val <- function(filter, val) {
         }
     }
 
-    if (!is.numeric(val)) {
+    if (!is.null(val) && !is.numeric(val)) {
         stop("'val' parameter must be a numeric vector", call. = FALSE)
     }
 
     if (is_logical_filter) {
-        filter.var$logical$val <- val
-        val <- .emr_filter_calc_val_logical(filter.var$logical$src, val)
-
-        if (length(val) == 0) {
-            filter.var$src <- data.frame(id = numeric(), time = numeric())
-            val <- NULL
-        }
-        .naryn$EMR_FILTERS[[filter]] <- filter.var
+        filter.var$logical["val"] <- list(val)
+        .naryn$EMR_FILTERS[[filter]] <- .emr_filter_set_logical(filter.var)
     } else {
         .naryn$EMR_FILTERS[[filter]]["val"] <- unique(list(val))
     }

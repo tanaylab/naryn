@@ -383,6 +383,22 @@ test_that("emr_filter.attr.src fails with invalit dataframe", {
     expect_equal(emr_filter.attr.src("f1"), "track1")
 })
 
+test_that("emr_filter.attr.src works with a virtual track", {
+    emr_filter.clear()
+    emr_vtrack.clear()
+    withr::defer(emr_vtrack.clear())
+    emr_vtrack.create("vt", "track2")
+    emr_filter.create("f1", "track1", val = 500, operator = ">")
+    emr_filter.attr.src("f1", "vt")
+    expect_equal(emr_filter.attr.src("f1"), "vt")
+
+    emr_filter.create("f2", "vt", val = 500, operator = ">")
+    expect_equal(
+        emr_extract("track2", iterator = "track2", keepref = TRUE, filter = "f1"),
+        emr_extract("track2", iterator = "track2", keepref = TRUE, filter = "f2")
+    )
+})
+
 test_that("emr_filter.attr.keepref works", {
     emr_filter.clear()
     emr_filter.create("f1", "track1", time.shift = c(-10, 20))
@@ -402,6 +418,18 @@ test_that("emr_filter.attr.val works", {
     emr_filter.create("f1", "track1", time.shift = c(-10, 20))
     emr_filter.attr.val("f1", 500)
     expect_equal(emr_filter.attr.val("f1"), 500)
+})
+
+test_that("emr_filter.attr.val and emr_filter.attr.time.shift accept NULL", {
+    emr_filter.clear()
+    emr_filter.create("f1", "track1", val = 700, time.shift = c(-10, 10))
+    emr_filter.attr.val("f1", NULL)
+    expect_null(emr_filter.attr.val("f1"))
+    emr_filter.attr.time.shift("f1", NULL)
+    expect_null(emr_filter.attr.time.shift("f1"))
+
+    emr_filter.create("f2", "track1")
+    expect_equal(emr_extract("track2", keepref = TRUE, filter = "f1"), emr_extract("track2", keepref = TRUE, filter = "f2"))
 })
 
 test_that("emr_filter.attr.expiration works", {
@@ -1396,4 +1424,43 @@ test_that("Cannot apply virtual track filters on virtual tracks (in order to avo
     emr_vtrack.create("vt", "track0")
     emr_filter.create("fvt", "vt")
     expect_error(emr_vtrack.create("vt", "track0", filter = "fvt"))
+})
+
+test_that("emr_filter.create passes the operator on when 'src' is a vector", {
+    emr_filter.clear()
+    emr_filter.create(c("f1", "f2"), c("track1", "track2"), val = 500, operator = ">")
+    expect_equal(emr_filter.info("f1")$operator, ">")
+    expect_equal(emr_filter.info("f2")$operator, ">")
+
+    fnames <- emr_filter.create(NULL, c("track1", "track2"), val = 500, operator = "<")
+    expect_equal(fnames, c("f_track1.krF.vals_500.op_lt", "f_track2.krF.vals_500.op_lt"))
+    expect_equal(emr_filter.info(fnames[2])$operator, "<")
+})
+
+test_that("an operator other than '=' requires a single value on categorical tracks", {
+    emr_filter.clear()
+    expect_error(emr_filter.create("f1", "ph1", val = c(3, 15), operator = "<"), "one 'val'")
+})
+
+test_that("filter on a virtual track uses keepref and does not lose it", {
+    load_test_db()
+    emr_filter.clear()
+    emr_vtrack.clear()
+    withr::defer(emr_vtrack.clear())
+    id <- emr_track.ids("track1")$id[1]
+    emr_track.import("t1", space = "global", categorical = TRUE, src = data.frame(id = id, time = c(1, 1, 2), ref = c(0, 1, 0), value = c(1, 2, 1)))
+    emr_track.import("t2", space = "global", categorical = TRUE, src = data.frame(id = id, time = c(1, 2), ref = c(0, 1), value = c(1, 2)))
+
+    emr_vtrack.create("vt", "t2", keepref = TRUE)
+
+    emr_filter.create("f1", "t2", keepref = TRUE)
+    emr_filter.create("f2", "vt", keepref = TRUE)
+    t1 <- emr_extract("t1", iterator = "t1", keepref = TRUE, filter = "f1")
+    expect_equal(nrow(t1), 1)
+    expect_equal(emr_extract("t1", iterator = "t1", keepref = TRUE, filter = "f2"), t1)
+    expect_true(emr_filter.attr.keepref("f2"))
+
+    emr_filter.create("f3", "vt", keepref = TRUE, val = 1)
+    expect_equal(emr_extract("t1", iterator = "t1", keepref = TRUE, filter = "f3"), t1)
+    expect_true(emr_filter.attr.keepref("f3"))
 })

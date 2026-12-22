@@ -401,7 +401,7 @@ EMRIteratorFilterItem *NRIteratorFilter::create_filter_item(SEXP rfilter, const 
             double expiration = check_expiration(rexpiration, filter->m_keepref, track->is_categorical(), name);
             EMRTrack::Iterator::OPS op_enum = check_op(op, name);
 
-            if ((op_enum != EMRTrack::Iterator::OPS::eq) && Rf_isNull(rval)) {
+            if ((op_enum != EMRTrack::Iterator::OPS::eq) && Rf_length(rval) != 1) {
                 verror("Filter %s: operator of type %s is must be passed with one 'val'", name, op);
             }
 
@@ -597,6 +597,9 @@ SEXP emr_check_filter_attr_time_shift(SEXP _tshift, SEXP _envir)
 {
 	try {
 		Naryn naryn(_envir);
+
+        if (Rf_isNull(_tshift))
+            rreturn(R_NilValue);
 
 		// check the arguments
         if (!(Rf_isReal(_tshift) || Rf_isInteger(_tshift)) || Rf_length(_tshift) < 1 || Rf_length(_tshift) > 2)
