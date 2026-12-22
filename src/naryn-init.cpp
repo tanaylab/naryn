@@ -34,7 +34,7 @@ extern SEXP emr_check_filter_attr_time_shift(SEXP, SEXP);
 extern SEXP emr_check_filter_attr_expiration(SEXP, SEXP);
 extern SEXP emr_create_logical(SEXP, SEXP, SEXP, SEXP, SEXP);
 extern SEXP emr_remove_logical(SEXP, SEXP, SEXP);
-extern SEXP update_logical_tracks_file(SEXP);
+extern SEXP update_logical_tracks_file(SEXP, SEXP);
 extern SEXP logical_track_vtrack(SEXP, SEXP);
 extern SEXP emr_is_logical(SEXP, SEXP);
 extern SEXP emr_logical_track_info(SEXP, SEXP);
@@ -103,7 +103,7 @@ static const R_CallMethodDef CallEntries[] = {
      (DL_FUNC) &emr_check_filter_attr_expiration, 2},
     {"emr_create_logical", (DL_FUNC) &emr_create_logical, 5},
     {"emr_remove_logical", (DL_FUNC) &emr_remove_logical, 3},
-    {"update_logical_tracks_file", (DL_FUNC) &update_logical_tracks_file, 1},
+    {"update_logical_tracks_file", (DL_FUNC) &update_logical_tracks_file, 2},
     {"logical_track_vtrack", (DL_FUNC) &logical_track_vtrack, 2},
     {"emr_is_logical", (DL_FUNC) &emr_is_logical, 2},
     {"emr_logical_track_info", (DL_FUNC) &emr_logical_track_info, 2},

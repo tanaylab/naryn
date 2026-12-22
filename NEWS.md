@@ -22,6 +22,18 @@
 * `emr_track.mv` of a logical track keeps its variables, fails if there is a track of the new name (the logical track was removed), and accepts a `space` with upper case letters.
 * Fixed the error message of `emr_track.mv` when the file of the track cannot be moved.
 * All the sessions that write to a db should use this version: an older one can still overwrite the changes of others.
+* Fixed `emr_track.percentile` for integer values: it returned `NaN`.
+* A filter on a virtual track that sets no `time.shift` uses the time shift of the virtual track. **Such filters can now select other points than before.** With `keepref = TRUE` they need an explicit `iterator`.
+* Filters on virtual tracks use `id.map`, and use and keep `keepref`. Fixed combinations of virtual tracks with filters and `time.shift`.
+* `emr_filter.create` refuses `expiration` on a virtual track when it cannot work, instead of failing when the filter is used.
+* Fixed `emr_filter.attr.val` and `emr_filter.attr.src` on logical tracks: a new `val` was ignored, and an alias of a track selected nothing. Fixed `operator` on logical tracks with values.
+* `emr_filter.create` passes `operator` on when `src` is a vector. An operator other than "=" requires a single `val`, also on categorical tracks.
+* Fixed `emr_vtrack.attr.id.map`, which had no effect, and `emr_vtrack.attr.params` and `emr_vtrack.attr.src` on logical tracks. `emr_vtrack.attr.params` refuses `NA` together with other values, as `emr_vtrack.create` does.
+* The functions that set attributes of filters and virtual tracks accept `NULL` where the create functions do, and `emr_filter.attr.src` accepts a virtual track.
+* Fixed `emr_vtrack.create_from_name` for a vector of names, fractions, negative params and params without a function.
+* A call that fails because no db is connected no longer changes the umask of the session, and no longer makes later calls ignore the options or crash.
+* Multitasking no longer collects child processes that other code of the session started, such as those of the `parallel` package and of `pipe`.
+* The C++ functions are registered, so a call with a wrong number of arguments is an error.
 
 # naryn 2.7.5
 

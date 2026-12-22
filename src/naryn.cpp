@@ -335,21 +335,24 @@ pid_t Naryn::launch_process()
 
 void Naryn::check_kids_state(bool ignore_errors)
 {
-    int status;
-    pid_t pid;
+    // Only the processes that were launched here: the R session may have other children, which their own
+    // parent code waits for (package parallel).
+    for (size_t i = 0; i < s_running_pids.size(); ) {
+        int status;
+        pid_t pid = s_running_pids[i];
+        pid_t retv = waitpid(pid, &status, WNOHANG);
 
-    while ((pid = waitpid((pid_t)-1, &status, WNOHANG)) > 0) {
-        vdebug("pid %d has ended\n", pid);
-        for (vector<pid_t>::iterator ipid = s_running_pids.begin(); ipid != s_running_pids.end(); ++ipid) {
-            if (*ipid == pid) {
-                vdebug("pid %d was identified as a child process\n", pid);
-                swap(*ipid, s_running_pids.back());
-                s_running_pids.pop_back();
-                if (!ignore_errors && !WIFEXITED(status) && WIFSIGNALED(status) && WTERMSIG(status) != NARYN_EXIT_SIG)
-                    verror("Child process %d ended unexpectedly", (int)pid);
-                break;
-            }
+        if (!retv || (retv == -1 && errno == EINTR)) {
+            ++i;
+            continue;
         }
+
+        // ended, or has already been collected by others (ECHILD)
+        vdebug("pid %d has ended\n", pid);
+        swap(s_running_pids[i], s_running_pids.back());
+        s_running_pids.pop_back();
+        if (retv == pid && !ignore_errors && !WIFEXITED(status) && WIFSIGNALED(status) && WTERMSIG(status) != NARYN_EXIT_SIG)
+            verror("Child process %d ended unexpectedly", (int)pid);
     }
 }
 

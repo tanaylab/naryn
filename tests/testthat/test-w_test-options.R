@@ -38,3 +38,13 @@ test_that("a call that fails because no database is loaded leaves nothing behind
     withr::local_options(emr_max.data.size = 5)
     expect_error(emr_extract("track1"), "size exceeded the maximal allowed")
 })
+
+test_that("multitasking leaves the child processes of others alone", {
+    skip_on_os("windows")
+    withr::local_options(emr_multitasking = TRUE)
+    con <- pipe("exit 3", "r")
+    readLines(con) # until the process ends; it is collected by close(), which returns its status
+    Sys.sleep(0.2)
+    emr_summary("track2", iterator = 4, stime = 20, etime = 9000, keepref = TRUE)
+    expect_gt(close(con), 0) # -1 if it was collected by others
+})
