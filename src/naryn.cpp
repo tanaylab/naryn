@@ -662,7 +662,7 @@ void verror(const char *fmt, ...)
     }
 
 	va_start(ap, fmt);
-	vsnprintf(buf + strlen(buf), sizeof(buf), fmt, ap);
+	vsnprintf(buf + strlen(buf), sizeof(buf) - strlen(buf), fmt, ap);
 	va_end(ap);
 
 	if (Naryn::s_ref_count)
