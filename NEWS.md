@@ -46,6 +46,7 @@
 * `emr_track.create` without `override` refuses to overwrite the file of a track that is not in the list of the tracks of the db, as `emr_track.import` does.
 * `emr_track.logical.create` with values fails if another session has just replaced the source with a track that is not categorical.
 * A function in an expression that itself queries the db no longer spoils the values of the tracks and of `EMR_TIME` in this expression (**the result was wrong**, for example with `f(x) + x`, when `f` extracts `x` too). The expressions of the inner query find the variables of the function that calls it, and not the ones of the outer query.
+* In an expression of a query `patients.dob` cannot be changed. The records that were added after it in the same expression were checked against the old ids.
 * All the sessions that write to a db should use this version: an older one can still overwrite the changes of others.
 * Fixed `emr_track.percentile` for integer values: it returned `NaN`.
 * A filter without `val` on a virtual track selects the points at which the virtual track has at least one record: `params` and `keepref` of the virtual track are respected, and `time.shift` of the filter is always added to the one of the virtual track (also with `val`), even when they are equal. **Such filters can now select other points than before.**

@@ -177,6 +177,10 @@ public:
     // db also logical tracks) and, if with_attrs, from changing their attributes. Reads the current state of what is locked.
     unique_ptr<WriterLocks> lock_tracks(const set<string> &db_ids, bool with_attrs);
 
+    // Raises an error if the track is patients.dob and a query is running: the query goes on with the ids it
+    // has started with, so new records would be checked against the old ids.
+    static void check_dob_change(const string &track);
+
     // Raises an error if the track may not be written to db_id. Returns true if it is going to
     // override the track of another db.
     bool check_track_write(const string &track, const string &db_id, bool override);

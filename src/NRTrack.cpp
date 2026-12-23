@@ -56,6 +56,8 @@ SEXP emr_track_mv(SEXP _srctrack, SEXP _tgttrack, SEXP _db_id, SEXP _envir)
             verror("Track %s does not exist", src_trackname);
 
         EMRDb::check_track_name(tgt_trackname);
+        EMRDb::check_dob_change(src_trackname);
+        EMRDb::check_dob_change(tgt_trackname);
 
         src_db_id = src_track_info->db_id;
 
@@ -161,6 +163,7 @@ SEXP emr_track_rm(SEXP _track, SEXP _update, SEXP _ltracks, SEXP _envir)
 
 		const char *trackname = CHAR(STRING_ELT(_track, 0));
         vdebug("Removing track %s\n", trackname);
+        EMRDb::check_dob_change(trackname);
         const EMRDb::TrackInfo *track_info = g_db->track_info(trackname);
 
         if (!track_info){

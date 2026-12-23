@@ -1003,7 +1003,14 @@ void EMRDb::reread_track_lists(const string &db_id) {
         load_logical_tracks(true);
 }
 
+void EMRDb::check_dob_change(const string &track) {
+    if (track == DOB_TRACKNAME && Naryn::is_nested())
+        verror("Track %s cannot be changed while a query is running", DOB_TRACKNAME);
+}
+
 bool EMRDb::check_track_write(const string &track, const string &db_id, bool override) {
+    check_dob_change(track);
+
     const TrackInfo *info = track_info(track);
 
     // Rewriting a track in its own db needs override, same as shadowing one from another db.

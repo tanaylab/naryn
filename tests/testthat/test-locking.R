@@ -1239,3 +1239,53 @@ test_that("a nested query does not change the values of the query that evaluates
     expect_equal(res$a, 2 * res$time)
     expect_equal(nrow(emr_screen("f(x) > 0 & x > 10", iterator = "x")), n - 10)
 })
+
+test_that("a query that removes or moves a track finds the one that it hid", {
+    dbs <- fresh_db_pair("lock_db_nested_hidden")
+    for (change in list(
+        function() emr_track.rm("x", force = TRUE),
+        function() emr_track.rm(c("x", "tb"), force = TRUE),
+        function() emr_track.mv("x", "x2")
+    )) {
+        import_track("x", 1, override = TRUE)
+        import_track("tb", 1, space = dbs[2], override = TRUE)
+        import_track("x", 2, space = dbs[2], override = TRUE)
+        seen <- NULL
+        f <- function(v) {
+            if (is.null(seen)) {
+                change()
+                seen <<- emr_extract("x")$x
+                emr_track.logical.create("l", "x", 1)
+            }
+            v
+        }
+        expect_equal(emr_extract("f(ta)", iterator = "ta")[[4]], 1)
+        expect_equal(seen, 1)
+        expect_equal(emr_track.logical.info("l")$source, "x")
+        emr_track.rm(c("l", "x"), force = TRUE)
+    }
+})
+
+test_that("patients.dob is not changed inside a query", {
+    fresh_db("lock_db_nested_dob")
+    import_track("patients.dob", c(0, 0, 0))
+    changes <- list(
+        function() import_track("patients.dob", rep(0, 4), override = TRUE),
+        function() emr_track.addto("patients.dob", data.frame(id = 4, time = 1, value = 0)),
+        function() emr_track.rm("patients.dob", force = TRUE),
+        function() emr_track.mv("patients.dob", "dob")
+    )
+    for (change in changes) {
+        res <- NULL
+        f <- function(v) {
+            res <<- tryCatch(change(), error = conditionMessage)
+            v
+        }
+        emr_extract("f(ta)", iterator = "ta")
+        expect_match(res, "patients.dob cannot be changed while a query is running")
+        expect_equal(emr_extract("patients.dob")$id, 1:3)
+    }
+    changes[[1]]()
+    import_track("t", 1:4)
+    expect_equal(emr_extract("t", iterator = "t")$id, 1:4)
+})
