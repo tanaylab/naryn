@@ -749,6 +749,26 @@ test_that("attributes are not set on the track of another db when the track is r
     expect_false(file.exists(file.path(dbs[2], ".ta.attrs")))
 })
 
+test_that("waiting for a lock of the db can be interrupted", {
+    skip_on_cran()
+    db <- fresh_db("lock_db_interrupt")
+    for (file in c(".attrs", ".naryn", ".logical_tracks")) {
+        lock <- lock_file(file.path(db, file))
+        started <- withr::local_tempfile()
+        job <- parallel::mcparallel({
+            file.create(started)
+            tryCatch(emr_track.rm("ta", force = TRUE), error = conditionMessage)
+        })
+        while (!file.exists(started)) Sys.sleep(0.1)
+        Sys.sleep(1)
+        tools::pskill(job$pid, tools::SIGINT)
+        expect_equal(collect_process(job, timeout = 10), "Command interrupted!")
+        unlock_file(lock)
+    }
+    emr_db.reload()
+    expect_true(emr_track.exists("ta"))
+})
+
 test_that("a truncated file of a logical track is refused", {
     db <- fresh_db("lock_db_logical_truncated")
     import_track("src", 0:5)

@@ -29,6 +29,7 @@
 * A query uses the tracks as they were when it started, also when its expressions call functions of `naryn` and the tracks are replaced in the meantime. It could crash or mix old and new records.
 * `emr_db.connect` and `emr_db.unload` in an expression of a query are an error. They crashed the session.
 * `naryn` requires R 3.5.0 or later.
+* Waiting for another session that writes to the db can be interrupted.
 * All the sessions that write to a db should use this version: an older one can still overwrite the changes of others.
 * Fixed `emr_track.percentile` for integer values: it returned `NaN`.
 * A filter without `val` on a virtual track selects the points at which the virtual track has at least one record: `params` and `keepref` of the virtual track are respected, and `time.shift` of the filter is always added to the one of the virtual track (also with `val`), even when they are equal. **Such filters can now select other points than before.**

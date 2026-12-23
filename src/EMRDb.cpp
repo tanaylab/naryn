@@ -852,12 +852,25 @@ int EMRDb::acquire_writer_lock(const string &base_filename) {
     memset(&fl, 0, sizeof(fl));
     fl.l_type = F_WRLCK; // Exclusive Write Lock
 
-    // Blocking wait for lock
-    while (fcntl(fd, F_SETLKW, &fl) == -1) {
-        if (errno != EINTR) {
-            close(fd);
-            verror("Failed to lock %s: %s", lock_path.c_str(), strerror(errno));
-        }
+    // Blocking wait for lock, that Ctrl-C ends: the handler of SIGINT is installed with SA_RESTART
+    struct sigaction old_act, new_act;
+    sigaction(SIGINT, NULL, &old_act);
+    new_act = old_act;
+    new_act.sa_flags &= ~SA_RESTART;
+    sigaction(SIGINT, &new_act, NULL);
+
+    int retv;
+    do
+        retv = fcntl(fd, F_SETLKW, &fl);
+    while (retv == -1 && errno == EINTR && !Naryn::is_interrupted());
+
+    int err = errno;
+    sigaction(SIGINT, &old_act, NULL);
+
+    if (retv == -1) {
+        close(fd);
+        check_interrupt();
+        verror("Failed to lock %s: %s", lock_path.c_str(), strerror(err));
     }
 
     m_held_lock_paths.insert(lock_path);
