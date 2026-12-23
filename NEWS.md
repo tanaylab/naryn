@@ -31,7 +31,7 @@
 * `naryn` requires R 3.5.0 or later.
 * Waiting for another session that writes to the db can be interrupted.
 * Only one of several sessions that create a logical track of the same name succeeds. **The track of the first one was overwritten by the others.**
-* `emr_track.import` and `emr_track.create` refuse the name of a logical track. Only in a db other than the global one a track may hide a logical track, with `override = TRUE`.
+* `emr_track.import` and `emr_track.create` refuse the name of a logical track in every db, **also with `override = TRUE`**. With such a pair some functions used the logical track and others the physical one, so they returned different patients. In a db that has such a pair already, `emr_track.rm` and `emr_track.mv` apply to the logical track: rename it to be able to use both.
 * `emr_track.mv` of a logical track that fails leaves the track as it was. **The logical track was deleted**, for example if the new name was not valid.
 * `emr_track.mv` refuses to move a track that is the source of logical tracks out of the global db. **The logical tracks were deleted.** It also refuses to overwrite a track that is hidden by the track of another db.
 * `emr_track.rm` removes the logical tracks that depend on the track together with it, and fails if another session has created one in the meantime.

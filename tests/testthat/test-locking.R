@@ -1010,7 +1010,20 @@ test_that("a name that is in use is not given to another track", {
     expect_error(import_track("l", override = TRUE), "already exists as a logical track")
     expect_error(emr_track.create("l", "global", FALSE, "ta", override = TRUE), "already exists as a logical track")
     expect_error(import_track("l", space = dbs[2]), "already exists as a logical track")
+    expect_error(import_track("l", space = dbs[2], override = TRUE), "already exists as a logical track")
+    expect_error(emr_track.create("l", dbs[2], FALSE, "ta", override = TRUE), "already exists as a logical track")
+    expect_error(emr_track.mv("tb", "l"), "already exists")
     expect_equal(emr_track.logical.info("l")$source, "ta")
+    expect_false(file.exists(file.path(dbs[2], "l.nrtrack")))
+
+    # a pair that an older version has created: the logical track can be renamed, and then both can be used
+    file.copy(file.path(dbs[2], "ta.nrtrack"), file.path(dbs[2], "l.nrtrack"))
+    emr_db.reload()
+    import_track("l", 1:3, space = dbs[2], override = TRUE)
+    emr_track.mv("l", "l2")
+    expect_equal(emr_track.logical.ls(), "l2")
+    expect_equal(emr_extract("l")$l, 1:3)
+    emr_track.rm("l", force = TRUE)
 
     # "tb" of the first db is hidden by the one of the second
     file <- file.path(dbs[1], "tb.nrtrack")
