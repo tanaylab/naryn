@@ -717,7 +717,6 @@ test_that("the db cannot be replaced by an expression of a query", {
         res <- tryCatch(emr_extract("g(ta)", iterator = "ta"), error = conditionMessage)
         stopifnot(grepl("while a query is running", res), nrow(emr_extract("ta")) == 1)
         res <- tryCatch(emr_extract("f(ta)", iterator = "ta"), error = conditionMessage)
-        emr_db.connect(db)
         grepl("while a query is running", res) && nrow(emr_extract("ta")) == 1
     }))
 })
@@ -1021,4 +1020,21 @@ test_that("a name that is in use is not given to another track", {
     expect_error(emr_track.mv("tb", "tb", space = dbs[1]), "Track tb already exists in db")
     expect_equal(readBin(file, "raw", 1000), content)
     expect_equal(emr_extract("t")$t, 1:5)
+})
+
+test_that("a refused connection inside a query leaves the session connected as it was", {
+    dbs <- fresh_db_pair("lock_db_refused_connect")
+    f <- function(x) {
+        try(emr_db.connect(dbs[1]), silent = TRUE)
+        x
+    }
+    expect_equal(emr_extract("f(ta)", iterator = "ta")[[4]], 1)
+    expect_equal(emr_db.ls(), dbs)
+    expect_equal(nrow(emr_extract("ta")), 1)
+    import_track("new", space = dbs[2])
+
+    # but a connection that fails when there is no query leaves no db
+    expect_error(emr_db.connect(dbs, load_on_demand = c(NA, TRUE), do_reload = NA_character_))
+    expect_null(emr_db.ls())
+    expect_error(emr_extract("ta"), "not set")
 })
