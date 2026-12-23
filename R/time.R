@@ -308,7 +308,7 @@ emr_char2time <- function(char) {
         fits <- is.na(posix) & (grepl("%H", format) | !grepl("[0-9]\\s+\\S", str))
         posix[fits] <- as.POSIXct(str[fits], format = format, tz = "UTC")
     }
-    if (any(is.na(posix) & !is.na(char))) {
+    if (any((is.na(posix) | grepl("[ap]m\\s*$", char, ignore.case = TRUE)) & !is.na(char))) {
         stop("character string is not in a standard unambiguous format", call. = FALSE)
     }
 

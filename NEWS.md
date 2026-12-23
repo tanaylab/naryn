@@ -77,7 +77,7 @@
 * Fixed `emr_ids_coverage` when `ids` is the name of a logical track and there is no filter or time scope: it failed with "Track does not exist".
 * `emr_ids_coverage` and `emr_ids_vals_coverage` find a data frame of the calling function that is used in `filter` also for logical tracks and for filters on virtual tracks.
 * Fixed `emr_char2time`. **Its results change** in two cases: the hours of all the times were lost if one of the strings had no hour, as the strings of midnight that `emr_time2char(show_hour = TRUE)` returns, and an hour that is skipped by daylight saving time in the time zone of the session came back an hour late. The results no longer depend on the time zone of the session.
-* `emr_char2time` accepts times such as `2016-09-02T07:00:00` and `2016-09-02 07`, and refuses other text after the date. **The hour was silently lost: these times became midnight.**
+* `emr_char2time` accepts times such as `2016-09-02T07:00:00` and `2016-09-02 07`, and refuses other text after the date, and times with AM or PM. **The hour was silently lost: these times became midnight, and 7 PM became 7 AM.**
 * `emr_time2char(show_hour = TRUE)` writes the hour of midnight too, as its help page says.
 * `emr_posix2time` and `emr_char2time` return `NA` for missing values. They were an error.
 * `emr_db.connect` with an empty vector is an error. It read invalid memory before.

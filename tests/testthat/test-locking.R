@@ -1473,3 +1473,15 @@ test_that("emr_track.var.ls does not list the variable that is being written", {
     emr_track.var.rm("ta", "b")
     expect_equal(list.files(db, "^[.]ta", all.files = TRUE), character())
 })
+
+test_that("a logical track whose source is gone can be removed", {
+    db <- fresh_db("lock_db_no_source")
+    emr_track.logical.create("l", "ta")
+    unlink(file.path(db, "ta.nrtrack"))
+    emr_db.reload()
+    expect_false(emr_track.readonly("l"))
+    expect_error(emr_track.mv("l", "m"), "Source track ta not found")
+    expect_equal(emr_track.logical.ls(), "l")
+    emr_track.rm("l", force = TRUE)
+    expect_equal(emr_track.logical.ls(), character())
+})

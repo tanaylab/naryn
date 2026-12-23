@@ -797,7 +797,11 @@ emr_track.readonly <- function(track, readonly = NULL) {
         if (file.access(file, 2) != 0) {
             return(TRUE)
         }
-        return(emr_track.logical.exists(track) && emr_track.readonly(emr_track.logical.info(track)$source))
+        if (!emr_track.logical.exists(track)) {
+            return(FALSE)
+        }
+        source <- emr_track.logical.info(track)$source
+        return(emr_track.exists(source) && emr_track.readonly(source))
     }
 
     if (readonly) {

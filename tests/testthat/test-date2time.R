@@ -343,4 +343,8 @@ test_that("emr_char2time does not lose the hour of any string", {
     expect_equal(emr_char2time(c("2016-09-02 07:00:00", "2016-09-02 ", "2016/9/2")), c(seven, seven - 7, seven - 7))
     expect_error(emr_char2time("2016-09-02 junk"), "standard unambiguous format")
     expect_error(emr_char2time("2016-09-02 25"), "standard unambiguous format")
+    for (time in c("2016-09-02 07:00 PM", "2016-09-02 7:00:00pm", "2016-09-02 07 am")) {
+        expect_error(emr_char2time(time), "standard unambiguous format")
+    }
+    expect_equal(emr_char2time("2016-09-02T07:00:00Z"), seven)
 })
