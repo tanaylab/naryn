@@ -111,6 +111,8 @@ Naryn::Naryn(SEXP _env, bool check_db) :
 
 	if (s_ref_count == 1)
 		g_naryn = this;
+	else
+		g_naryn->m_env = _env; // call() restores it
 
     vdebug("Starting Naryn\n");
     if (check_db) {
@@ -215,10 +217,26 @@ SEXP Naryn::call(SEXP (*func)(void *), void *data)
     struct State {
         int      ref_count;
         unsigned protect_counter;
-    } state{s_ref_count, s_protect_counter};
+        SEXP     env;
+        SEXP     times;
+    } state{s_ref_count, s_protect_counter, R_NilValue, R_NilValue};
+
+    // A nested call must not change what the expression that evaluates it sees. It binds its tracks in the
+    // environment of its own caller, but EMR_TIME is always a global variable.
+    if (is_running()) {
+        state.env = g_naryn->m_env;
+        state.times = R_getVarEx(Rf_install("EMR_TIME"), R_GlobalEnv, (Rboolean)FALSE, R_NilValue);
+    }
+    PROTECT(state.times);
 
     auto cleanup = [](void *data, Rboolean jump) {
         const State &state = *(State *)data;
+
+        if (state.ref_count) {
+            g_naryn->m_env = state.env;
+            if (state.times != R_NilValue)
+                Rf_defineVar(Rf_install("EMR_TIME"), state.times, R_GlobalEnv);
+        }
 
         if (!jump || s_ref_count <= state.ref_count) // ended as it should
             return;
@@ -237,7 +255,7 @@ SEXP Naryn::call(SEXP (*func)(void *), void *data)
 
     SEXP res = PROTECT(R_UnwindProtect(func, data, cleanup, &state, NULL));
     raise_warnings();
-    UNPROTECT(1);
+    UNPROTECT(2);
     return res;
 }
 

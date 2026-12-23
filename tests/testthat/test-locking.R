@@ -1211,3 +1211,31 @@ test_that("the type of the source of a new logical track is read from its file",
         invisible(emr_track.info("src"))
     }
 })
+
+test_that("a nested query does not change the values of the query that evaluates it", {
+    fresh_db("lock_db_nested_values")
+    n <- 2500 # more than one evaluation
+    import_track("x", seq_len(n))
+    emr_filter.create("low", "x", val = 3, operator = "<")
+    withr::defer(emr_filter.rm("low"))
+    withr::local_options(emr_multitasking = FALSE)
+    scale <- 100
+    nested <- function() {
+        scale <- 2
+        expect_equal(emr_extract("x * scale", filter = "low", iterator = "x", names = "v")$v, c(2, 4))
+        expect_error(emr_extract("stop('failed', x)", filter = "low", iterator = "x"), "failed")
+        # an error of R that jumps out of the C++ code
+        makeActiveBinding("bad", function() stop("bad filter"), environment())
+        expect_error(emr_extract("x", filter = "bad", iterator = "x"), "bad filter")
+    }
+    f <- function(v) {
+        nested()
+        v
+    }
+    res <- emr_extract(c("f(x) + x * scale", "EMR_TIME + x"), iterator = "x", names = c("a", "b"))
+    expect_equal(res$a, seq_len(n) * 101)
+    expect_equal(res$b, res$time + seq_len(n))
+    res <- emr_extract("f(EMR_TIME) + EMR_TIME", iterator = "x", names = "a")
+    expect_equal(res$a, 2 * res$time)
+    expect_equal(nrow(emr_screen("f(x) > 0 & x > 10", iterator = "x")), n - 10)
+})
