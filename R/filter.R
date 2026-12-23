@@ -155,6 +155,11 @@
     res
 }
 
+# Whether the time shift of a filter is a window and not a single hour
+.emr_is_time_window <- function(time_shift) {
+    length(unique(time_shift)) > 1
+}
+
 # The part of a virtual track which determines the points that a filter without 'val' selects
 .emr_vtrack_records <- function(filter, vtrack) {
     if (is.null(filter$time_shift) || is.null(vtrack$time_shift)) {
@@ -171,6 +176,37 @@
         keepref = (isTRUE(filter$keepref) || vtrack$keepref) &&
             !any(time_shift != 0) && is.null(vtrack$id_map$time.shift) && is.null(filter$expiration)
     )
+}
+
+# Records of the source of a virtual track with a missing value, which all the functions of virtual tracks skip
+.emr_vtrack_nan_records <- function(vtrack, stime, etime, env) {
+    src <- vtrack$src
+    if (!is.null(vtrack$params)) {
+        return(NULL)
+    }
+
+    if (is.character(src)) {
+        # the hours at which the virtual track looks
+        shift <- range(vtrack$time_shift %||% 0) + range(vtrack$id_map$time.shift %||% 0)
+        max_hour <- 2^24 - 2
+        scope <- pmin(pmax(c(stime %||% 0, etime %||% max_hour) + shift, 0), max_hour)
+        records <- do.call(
+            emr_screen,
+            list(
+                sprintf("is.nan(%s)", src),
+                iterator = src, keepref = TRUE, stime = scope[1], etime = scope[2],
+                filter = if (!is.null(vtrack$filter)) paste(deparse(vtrack$filter), collapse = " ")
+            ),
+            quote = TRUE, envir = env
+        )
+    } else {
+        records <- src[[1]][is.na(src[[1]]$value), ]
+    }
+
+    if (NROW(records) > 0) {
+        records$value <- 0
+        records
+    }
 }
 
 .emr_detect_vtrack_filters <- function(filter) {
@@ -235,33 +271,54 @@
 
             other_vtrack_filters <- setdiff(vtrack_filters, vtrack_filters_to_extract)
 
-            # without 'val' extract a temporary virtual track, which has a value wherever there is a record
+            if (length(vtrack_filters_to_extract) > 0 && is.null(iterator)) {
+                stop("Please specify an iterator. NULL iterator is not allowed when there are filters on vtracks.")
+            }
+
+            # Extract a temporary virtual track. Without 'val' it has a value wherever there is a record, and with
+            # 'val' it looks at the hour of the filter. Only a time window with 'val' is left to the new filter.
             vtracks <- purrr::map_chr(vtrack_filters_to_extract, ~ {
                 filter_i <- emr_filter.info(.x)
-                if (!is.null(filter_i$val)) {
+                use_values <- !is.null(filter_i$val)
+                if (use_values && (.emr_is_time_window(filter_i$time_shift) || !any(filter_i$time_shift != 0))) {
                     return(filter_i$src)
                 }
                 vtrack <- .emr_vtrack.get(filter_i$src, adjust_logical = FALSE)
-                vtrack[c("time_shift", "params", "keepref")] <- .emr_vtrack_records(filter_i, vtrack)
-                vtrack["func"] <- list(NULL)
+                records <- .emr_vtrack_records(filter_i, vtrack)
+                vtrack[c("time_shift", "keepref")] <- records[c("time_shift", "keepref")]
+                if (!use_values) {
+                    vtrack[c("func", "params")] <- list(NULL, records$params)
+                }
                 name <- random_filter_name("tmp_vtrack_")
                 .naryn$EMR_VTRACKS[[name]] <- vtrack
                 name
             })
 
-            if (length(vtracks) > 0 && is.null(iterator)) {
-                stop("Please specify an iterator. NULL iterator is not allowed when there are filters on vtracks.")
-            }
+            # the records whose value is missing are extracted as another virtual track
+            nan_vtracks <- purrr::map2(vtrack_filters_to_extract, vtracks, ~ {
+                vtrack <- .emr_vtrack.get(.y, adjust_logical = FALSE)
+                if (is.null(emr_filter.info(.x)$val) && !is.null(records <- .emr_vtrack_nan_records(vtrack, stime, etime, env))) {
+                    vtrack[c("src", "filter", "logical")] <- list(list(records, FALSE), NULL, NULL)
+                    name <- paste0(.y, "_nan")
+                    .naryn$EMR_VTRACKS[[name]] <- vtrack
+                    name
+                }
+            })
 
             if (length(vtracks) > 0) {
-                vtrack_filters_result <- .extract_vtrack_filters(unique(vtracks), iterator, keepref, stime, etime, env)
+                vtrack_filters_result <- .extract_vtrack_filters(unique(c(vtracks, unlist(nan_vtracks))), iterator, keepref, stime, etime, env)
+                for (nan_vtrack in unlist(nan_vtracks)) {
+                    vtrack <- sub("_nan$", "", nan_vtrack)
+                    vals <- vtrack_filters_result[[vtrack]]
+                    vtrack_filters_result[[vtrack]] <- ifelse(is.na(vals), vtrack_filters_result[[nan_vtrack]], vals)
+                }
             }
 
             # create new filters based on the extraction result
             purrr::walk2(vtrack_filters_to_extract, vtracks, ~ {
                 orig_filter <- emr_filter.info(.x)
                 use_values <- !is.null(orig_filter$val) # we use the values only if the original filter had values
-                time_shift <- if (use_values) orig_filter$time_shift
+                time_shift <- if (use_values && .emr_is_time_window(orig_filter$time_shift)) orig_filter$time_shift
 
                 .create_named_filter(
                     filter = .x,
@@ -536,6 +593,11 @@ emr_filter.create_from_name <- function(filter) {
 #' points by the value of the virtual track. In both cases 'time.shift' of the filter
 #' is added to the one of the virtual track. An explicit iterator is required if 'val' is
 #' used or if the virtual track has a 'filter' or an 'id.map'.
+#'
+#' When 'val' is used on a virtual track and 'time.shift' is a window of several hours,
+#' the virtual track is evaluated only at the points of the iterator between 'stime' and
+#' 'etime' of the query, and not at every hour: the filter passes if one of these points in
+#' its window has a value from 'val'.
 #'
 #' Note: 'time.shift' can be used only when 'keepref' is 'FALSE'.
 #' Note: \code{c()} is NULL in R, so \code{val=c()} creates

@@ -333,9 +333,24 @@ void NRTrackExpressionVars::add_vtrack_var(const string &vtrack, SEXP rvtrack, b
 
                 scanner.report_progress(false);
 
+                // the hours at which the virtual track looks: the time shifts of the id map are added to its own
+                int64_t min_shift = 0;
+                int64_t max_shift = 0;
+
+                if (!imanager.id_map.empty()) {
+                    min_shift = numeric_limits<int64_t>::max();
+                    max_shift = numeric_limits<int64_t>::min();
+                    for (const auto &id_shift : imanager.id_map) {
+                        min_shift = min(min_shift, (int64_t)id_shift.second.second);
+                        max_shift = max(max_shift, (int64_t)id_shift.second.second);
+                    }
+                }
+
+                const int64_t max_hour = EMRTimeStamp::MAX_HOUR;
+
                 for (scanner.begin(track_expr, NRTrackExprScanner::REAL_T,
-                                   max((int)stime + imanager.sshift, 0),
-                                   min((int)etime + imanager.eshift, (int)EMRTimeStamp::MAX_HOUR),
+                                   min(max((int64_t)stime + imanager.sshift + min_shift, (int64_t)0), max_hour),
+                                   min(max((int64_t)etime + imanager.eshift + max_shift, (int64_t)0), max_hour),
                                    false, R_NilValue, true, rfilter); !scanner.isend(); scanner.next())
                 {
                     if (track->data_type() == EMRTrack::FLOAT) {

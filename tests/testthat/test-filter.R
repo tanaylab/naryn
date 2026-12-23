@@ -1831,3 +1831,75 @@ test_that("an empty vector of values is refused, NULL is not", {
     emr_filter.create("f_none", "l_empty", val = 1)
     expect_equal(nrow(emr_extract("l_empty", filter = "f_none")), 0)
 })
+
+test_that("filter on a virtual track with a filter and an id.map with time shifts works in a narrow time scope", {
+    load_vtrack_filter_db()
+    ids <- emr_track.ids("t_all")$id[1:4]
+    emr_track.import("t_rec", space = "global", categorical = TRUE, src = data.frame(id = ids[2], time = c(5, 15), value = 5))
+    emr_filter.create("rec", "t_rec")
+    points <- data.frame(id = ids[1], time = 10)
+    for (shift in c(-5, 5)) {
+        id_map <- data.frame(id1 = ids[c(1, 3)], id2 = ids[c(2, 4)], time.shift = c(shift, 0))
+        emr_vtrack.create("vt", "t_rec", id.map = id_map, filter = "rec")
+        emr_filter.create("f", "vt")
+        emr_filter.create("f_val", "vt", val = 5)
+        expect_equal(emr_extract("vt", iterator = points, stime = 10, etime = 10)$vt, 5)
+        for (filter in c("f", "f_val")) {
+            expect_equal(nrow(emr_extract("1", iterator = points, stime = 10, etime = 10, filter = filter, names = "v")), 1)
+        }
+    }
+})
+
+test_that("filter on a virtual track with a filter or an id.map counts records with NaN values", {
+    load_vtrack_filter_db()
+    df <- data.frame(id = emr_track.ids("t_all")$id[1:3], time = c(1, 2, 2), value = c(NaN, 1, NaN))
+    emr_track.import("t_nan", space = "global", categorical = FALSE, src = df)
+    emr_filter.create("expected", "t_nan")
+    emr_filter.create("rec", "t_nan", keepref = TRUE)
+    emr_filter.create("not_rec", "t_all", val = 1000)
+    id_map <- data.frame(id1 = df$id, id2 = df$id)
+
+    emr_vtrack.create("vt_map", "t_nan", id.map = id_map)
+    emr_vtrack.create("vt_table_map", list(df, FALSE), id.map = id_map)
+    emr_vtrack.create("vt_filter", "t_nan", filter = "rec")
+    emr_vtrack.create("vt_both", "t_nan", filter = "rec", id.map = id_map)
+    for (vtrack in c("vt_map", "vt_table_map", "vt_filter", "vt_both")) {
+        expect_equal(filter_points(vtrack, "t_all"), filter_points("expected", "t_all"), info = vtrack)
+        res <- emr_extract("1", iterator = "t_all", stime = 1, etime = 1, filter = vtrack, names = "v")
+        expect_equal(unique(res$id), df$id[1], info = vtrack)
+    }
+
+    emr_vtrack.create("vt_none", "t_nan", filter = "not_rec")
+    expect_equal(nrow(filter_points("vt_none", "t_all")), 0)
+
+    # the hour of the record is looked for with the shifts of the id.map and of the filter
+    id_map$time.shift <- c(-3, 0, 0)
+    emr_vtrack.create("vt_map", "t_nan", id.map = id_map, filter = "rec")
+    emr_filter.create("f", "vt_map", time.shift = -4)
+    res <- emr_extract("1", iterator = data.frame(id = df$id[1], time = 8), stime = 8, etime = 8, filter = "f", names = "v")
+    expect_equal(nrow(res), 1)
+    expect_equal(length(emr_vtrack.ls("tmp_vtrack")), 0)
+})
+
+test_that("filter with val and a time shift looks at the virtual track outside of the iterator", {
+    load_vtrack_filter_db()
+    id <- emr_track.ids("t_all")$id[1]
+    emr_track.import("t_rec", space = "global", categorical = TRUE, src = data.frame(id = id, time = 11, value = 5))
+    emr_vtrack.create("vt", "t_rec")
+    emr_vtrack.create("vt_shift", "t_rec", time.shift = 1)
+    emr_vtrack.create("vt_exists", "t_rec", func = "exists")
+    n <- function(src, val, time.shift, hour) {
+        emr_filter.create("f", src, val = val, time.shift = time.shift)
+        nrow(emr_extract("1", iterator = data.frame(id = id, time = hour), stime = hour, etime = hour, filter = "f", names = "v"))
+    }
+    for (src in c("t_rec", "vt")) {
+        expect_equal(n(src, 5, 1, 10), 1)
+        expect_equal(n(src, 5, c(1, 1), 10), 1)
+        expect_equal(n(src, 5, 1, 11), 0)
+        expect_equal(n(src, 6, 1, 10), 0)
+    }
+    expect_equal(n("vt_shift", 5, 1, 9), 1)
+    expect_equal(n("vt_shift", 5, 1, 10), 0)
+    expect_equal(n("vt_exists", 0, 1, 11), 1)
+    expect_equal(n("vt_exists", 0, 1, 10), 0)
+})
