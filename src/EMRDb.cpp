@@ -473,7 +473,7 @@ void EMRDb::write_logical_tracks_file() {
 
 void EMRDb::clear_logical_tracks() {
     m_logical_tracks.clear();    
-    m_logical_tracks_ts[m_rootdirs[0]] = {0, 0};
+    m_logical_tracks_ts[m_rootdirs[0]] = FileStamp();
 }
 
 void EMRDb::load_logical_tracks(bool force) {
@@ -501,7 +501,7 @@ void EMRDb::load_logical_tracks(bool force) {
         verror("stat failed on file %s: %s", bf.file_name().c_str(),
                strerror(errno));
 
-    if (!force && m_logical_tracks_ts[m_rootdirs[0]] == get_file_mtime(fs))
+    if (!force && m_logical_tracks_ts[m_rootdirs[0]] == FileStamp(fs))
     {
         vdebug("Up-to-date logical tracks are already in memory");
         bf.close();
@@ -570,7 +570,7 @@ void EMRDb::load_logical_tracks(bool force) {
         {
             bf.close();
 
-            m_logical_tracks_ts[m_rootdirs[0]] = get_file_mtime(fs);
+            m_logical_tracks_ts[m_rootdirs[0]] = FileStamp(fs);
             vdebug("Read %lu logical tracks", m_logical_tracks.size());
 
             if (g_naryn->debug()) {
@@ -645,7 +645,7 @@ void EMRDb::clear_ids() {
         munmap(m_shmem_ids, m_shmem_ids_size);
     m_shmem_ids = MAP_FAILED;
 
-    m_ids_ts = {0, 0};
+    m_ids_ts = FileStamp();
     m_dob_ts = {0, 0};
     m_ids_transact_ts = 0;
     m_ids = NULL;
@@ -679,7 +679,7 @@ void EMRDb::load_ids() {
                 verror("stat failed on file %s: %s", filename.c_str(),
                        strerror(errno));
 
-            if (m_ids_ts == get_file_mtime(sb))
+            if (m_ids_ts == FileStamp(sb))
             {   // the up-to-date ids file has
                 // already been read into memory
                 close(fd);
@@ -748,7 +748,7 @@ void EMRDb::load_ids() {
             m_num_ids = (m_shmem_ids_size - sizeof(int) -
                          sizeof(m_dob_ts.tv_sec) - sizeof(m_dob_ts.tv_nsec)) /
                         sizeof(unsigned);
-            m_ids_ts = get_file_mtime(sb);
+            m_ids_ts = FileStamp(sb);
             m_ids_transact_ts = m_transact_id;
 
             for (uint64_t i = 0; i < m_num_ids; ++i)
@@ -826,7 +826,7 @@ bool EMRDb::rebuild_ids_file_on_dob_change() {
         // past)
         Name2Track::iterator itrack = m_tracks.find(DOB_TRACKNAME);
         if (itrack != m_tracks.end() && itrack->second.track &&
-            get_file_mtime(fs) != itrack->second.track->timestamp()){
+            FileStamp(fs) != itrack->second.track->stamp()){
             unload(itrack->second);
         }
 
@@ -996,7 +996,7 @@ unique_ptr<EMRDb::WriterLocks> EMRDb::lock_tracks(const set<string> &db_ids, boo
     for (const auto &db_id : db_ids) {
         reread_track_lists(db_id);
         if (with_attrs) {
-            m_tracks_attrs_ts[db_id] = {0, 0};
+            m_tracks_attrs_ts[db_id] = FileStamp();
             load_tracks_attrs(db_id);
         }
     }
@@ -1228,7 +1228,7 @@ void EMRDb::clear(string db_id) {
         }
     }
 
-    m_track_list_ts[db_id] = {0, 0};
+    m_track_list_ts[db_id] = FileStamp();
     m_track_names[db_id].clear();
 }
 
@@ -1401,6 +1401,7 @@ void EMRDb::update_track_list_file(const Name2Track &tracks, string db_id, Buffe
 void EMRDb::load_track_list(string db_id, BufferedFile *_pbf, bool force){
 
     Name2Track track_list;
+    bool list_changed = true;
 
     while (1) {
         BufferedFile bf;
@@ -1428,7 +1429,7 @@ void EMRDb::load_track_list(string db_id, BufferedFile *_pbf, bool force){
         }
 
         // track list in memory is synced with the track list on disk
-        if ((m_track_list_ts[db_id] == get_file_mtime(fs)) && !force) {
+        if ((m_track_list_ts[db_id] == FileStamp(fs)) && !force) {
             vdebug("Up-to-date %s track list is already in memory", db_id.c_str());
             if (g_naryn->debug()) {
                 int n = 0;
@@ -1488,7 +1489,8 @@ void EMRDb::load_track_list(string db_id, BufferedFile *_pbf, bool force){
             continue;
         }
 
-        m_track_list_ts[db_id] = get_file_mtime(fs);
+        list_changed = m_track_list_ts[db_id] != FileStamp(fs);
+        m_track_list_ts[db_id] = FileStamp(fs);
         vdebug("Read %lu tracks", track_list.size());
 
         if (g_naryn->debug()) {
@@ -1585,9 +1587,12 @@ void EMRDb::load_track_list(string db_id, BufferedFile *_pbf, bool force){
         Name2Track::iterator itrack = m_tracks.find(fresh_track.first);
         if (itrack != m_tracks.end() && itrack->second.track ){
 
-            //same db and up-to-date
+            // same db and up-to-date. The file is checked as well: the time of a new one may be the same, or
+            // earlier if it was written before the current one and waited for the lock.
+            struct stat fs;
             if ((itrack->second.db_id == fresh_track.second.db_id) && 
-                (itrack->second.track->timestamp() >= fresh_track.second.timestamp)) {
+                (itrack->second.track->timestamp() >= fresh_track.second.timestamp) &&
+                (!list_changed || stat(fresh_track.second.filename.c_str(), &fs) == -1 || FileStamp(fs) == itrack->second.track->stamp())) {
 
                 fresh_track.second.track = itrack->second.track;
                 itrack->second.track = NULL;
@@ -1773,7 +1778,7 @@ void EMRDb::unload_track(const char *track_name, const bool& overridden, const b
         // write to them.
         if ((itrack->second.dbs.size() > 0) || overridden) {
             for (const auto &rootdir : m_rootdirs) {
-                m_track_list_ts[rootdir] = {0, 0};
+                m_track_list_ts[rootdir] = FileStamp();
                 utimensat(AT_FDCWD, track_list_filename(rootdir).c_str(), NULL, 0);
             }
         }
@@ -1890,7 +1895,7 @@ void EMRDb::set_tracks_attrs(const vector<string> &tracks, const vector<string> 
     for (const auto &db_id : db_ids) {
         // Always re-read: the file's timestamp does not tell two writes apart if they are closer
         // than the resolution of the file system's clock.
-        m_tracks_attrs_ts[db_id] = {0, 0};
+        m_tracks_attrs_ts[db_id] = FileStamp();
         load_tracks_attrs(db_id);
         // Removing a track removes its attributes under this lock: do not bring them back
         reread_track_lists(db_id);
@@ -1970,7 +1975,7 @@ void EMRDb::load_tracks_attrs(string db_id)
 
         // tracks attributes in memory are synced with the attributes file on
         // disk
-        if (m_tracks_attrs_ts[db_id] == get_file_mtime(fs))
+        if (m_tracks_attrs_ts[db_id] == FileStamp(fs))
         {
             vdebug("Up-to-date %s tracks attributes are already in memory", db_id.c_str());
             return;
@@ -2041,7 +2046,7 @@ void EMRDb::load_tracks_attrs(string db_id)
             }
         }
 
-        m_tracks_attrs_ts[db_id] = get_file_mtime(fs);
+        m_tracks_attrs_ts[db_id] = FileStamp(fs);
         vdebug("Read %lu tracks with attributes",
                m_track2attrs[db_id].size());
         break;

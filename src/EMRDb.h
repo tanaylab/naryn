@@ -240,13 +240,13 @@ protected:
 
     unsigned          m_transact_id{1};
     Name2Track        m_tracks;
-    unordered_map<string, struct timespec> m_logical_tracks_ts;    
+    unordered_map<string, FileStamp> m_logical_tracks_ts;
     Name2LogicalTrack m_logical_tracks;
 
     vector<string>                              m_rootdirs;
     vector<bool>                                m_load_on_demand;
-    unordered_map<string, struct timespec>      m_track_list_ts;
-    unordered_map<string, struct timespec>      m_tracks_attrs_ts;
+    unordered_map<string, FileStamp>      m_track_list_ts;
+    unordered_map<string, FileStamp>      m_tracks_attrs_ts;
     unordered_map<string, vector<string>>       m_track_names;
     unordered_map<string, Track2Attrs>          m_track2attrs;
     
@@ -257,7 +257,7 @@ protected:
     bool             m_ids_subset_complementary;
     void            *m_shmem_ids{MAP_FAILED};
     uint64_t           m_shmem_ids_size;
-    struct timespec  m_ids_ts{0, 0};
+    FileStamp        m_ids_ts;
     struct timespec  m_dob_ts{0, 0};
     unsigned         m_ids_transact_ts{0}; // transact timestamp for ids: if differs from m_transact_ids, ids are reloaded
     unsigned        *m_ids{NULL};
@@ -328,7 +328,7 @@ protected:
     void load_tracks_attrs(string db_id);
 
     // Reads the track list of the db (and of the logical tracks, if they are in this db), whether or
-    // not the timestamps of the files have changed
+    // not the files have changed
     void reread_track_lists(const string &db_id);
 
     // Writes the attributes file of a track, and the attributes to memory

@@ -1349,3 +1349,44 @@ test_that("tracks are created, moved and removed when the global db cannot be wr
         expect_error(import_track("t", 1), "Permission denied|cannot|Failed|Error")
     }
 })
+
+test_that("a change is seen also when the time of the file stays the same", {
+    skip_on_cran()
+    skip_if(Sys.which("touch") == "")
+    db <- fresh_db("lock_db_same_time")
+    import_track("src", 1:3)
+    emr_track.logical.create("l1", "src", 1)
+    emr_track.attr.set("src", "a", "1")
+    # changes the db in another session, and gives the files back the times they had
+    change <- function(expr, files) {
+        times <- file.path(tempdir(), basename(files))
+        for (i in seq_along(files)) system2("touch", c("-r", files[i], times[i]))
+        expr <- substitute(expr)
+        in_other_process({
+            eval(expr)
+            for (i in seq_along(files)) system2("touch", c("-r", times[i], files[i]))
+        })
+    }
+    look <- function() {
+        list(emr_track.ls(), emr_track.logical.ls(), emr_track.attr.get("src", "a"), emr_extract("src")$src)
+    }
+    expect_equal(look(), list(c("l1", "src", "ta", "tb"), "l1", "1", 1:3))
+    change(emr_track.logical.create("l2", "src", 1), file.path(db, ".logical_tracks"))
+    change(emr_track.attr.set("src", "a", "2"), file.path(db, ".attrs"))
+    change(import_track("new", 1), file.path(db, ".naryn"))
+    change(import_track("src", 4:6, override = TRUE), file.path(db, c("src.nrtrack", ".naryn")))
+    expect_equal(look(), list(c("l1", "l2", "new", "src", "ta", "tb"), c("l1", "l2"), "2", 4:6))
+})
+
+test_that("a track is read again when its new file is older than the one before", {
+    skip_on_cran()
+    db <- fresh_db("lock_db_older_file")
+    import_track("src", 1:3)
+    expect_equal(emr_extract("src")$src, 1:3)
+    in_other_process({
+        import_track("src", 4:6, override = TRUE)
+        Sys.setFileTime(file.path(db, "src.nrtrack"), Sys.time() - 100)
+        emr_db.reload()
+    })
+    expect_equal(emr_extract("src")$src, 4:6)
+})
