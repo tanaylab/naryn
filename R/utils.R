@@ -180,3 +180,11 @@ var_to_string <- function(str) {
     out <- rawToChar(out)
     return(out)
 }
+
+# An empty vector of values is most often the result of a computation that found nothing, and not a
+# request for all the values, which is what NULL means
+.emr_check_not_empty <- function(x, name) {
+    if (!is.null(x) && length(x) == 0) {
+        stop(sprintf("'%s' is empty. Use NULL for all the values.", name), call. = FALSE)
+    }
+}

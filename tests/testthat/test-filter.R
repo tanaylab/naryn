@@ -1805,3 +1805,29 @@ test_that("time.shift together with keepref is refused also on virtual tracks", 
     expect_error(emr_filter.create("f", "vt", time.shift = 1, keepref = TRUE), "'time.shift' is not allowed when keepref")
     expect_error(emr_filter.create("f", "vt", time.shift = 1:3), "time.shift")
 })
+
+test_that("an empty vector of values is refused, NULL is not", {
+    withr::defer(emr_filter.clear())
+    withr::defer(emr_vtrack.clear())
+    expect_error(emr_filter.create("f_empty", "track1", val = numeric(0)), "'val' is empty")
+    expect_error(emr_filter.create(NULL, "track1", val = numeric(0)), "'val' is empty")
+    expect_false(emr_filter.exists("f_empty"))
+    emr_filter.create("f_val", "track1", val = 5)
+    expect_error(emr_filter.attr.val("f_val", integer(0)), "'val' is empty")
+    expect_equal(emr_filter.attr.val("f_val"), 5)
+    emr_filter.attr.val("f_val", NULL)
+    expect_null(emr_filter.attr.val("f_val"))
+
+    expect_error(emr_vtrack.create("vt_empty", "track1", params = numeric(0)), "'params' is empty")
+    emr_vtrack.create("vt_params", "track6", params = 5)
+    expect_error(emr_vtrack.attr.params("vt_params", numeric(0)), "'params' is empty")
+    expect_equal(emr_vtrack.attr.params("vt_params"), 5)
+
+    emr_track.logical.create("l_empty", "ph1", c(15, 16))
+    withr::defer(emr_track.logical.rm("l_empty", force = TRUE))
+    expect_error(emr_filter.create("f_empty", "l_empty", val = numeric(0)), "'val' is empty")
+    expect_error(emr_vtrack.create("vt_empty", "l_empty", params = numeric(0)), "'params' is empty")
+    # values that the logical track does not have are still allowed, and select nothing
+    emr_filter.create("f_none", "l_empty", val = 1)
+    expect_equal(nrow(emr_extract("l_empty", filter = "f_none")), 0)
+})

@@ -27,6 +27,7 @@
 * Filters on virtual tracks use `id.map`, and use and keep `keepref`. Fixed combinations of virtual tracks with filters and `time.shift`.
 * `emr_filter.create` refuses `expiration` on a virtual track when it cannot work, instead of failing when the filter is used.
 * Fixed `emr_filter.attr.val` and `emr_filter.attr.src` on logical tracks: a new `val` was ignored, and an alias of a track selected nothing. Fixed `operator` on logical tracks with values.
+* An empty vector such as `numeric(0)` in `val` of a filter or in `params` of a virtual track is an error. **It selected all the records of a physical track**, and none of a logical track with values. `NULL` and `c()` still mean all the values.
 * `emr_filter.create` passes `operator` on when `src` is a vector. An operator other than "=" requires a single `val`, also on categorical tracks.
 * Fixed `emr_vtrack.attr.id.map`, which had no effect, and `emr_vtrack.attr.params` and `emr_vtrack.attr.src` on logical tracks. `emr_vtrack.attr.params` refuses `NA` together with other values, as `emr_vtrack.create` does.
 * The functions that set attributes of filters and virtual tracks accept `NULL` where the create functions do, and `emr_filter.attr.src` accepts a virtual track.

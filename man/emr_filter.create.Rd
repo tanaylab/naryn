@@ -73,8 +73,8 @@ is added to the one of the virtual track. An explicit iterator is required if 'v
 used or if the virtual track has a 'filter' or an 'id.map'.
 
 Note: 'time.shift' can be used only when 'keepref' is 'FALSE'.
-Note:  A zero length vector is interpreted by R as NULL, so \code{val=c()} would create
-a filter which returns all the values of \code{src}
+Note: \code{c()} is NULL in R, so \code{val=c()} creates
+a filter which returns all the values of \code{src}. Any other empty vector, such as \code{numeric(0)}, is an error.
 }
 \examples{
 

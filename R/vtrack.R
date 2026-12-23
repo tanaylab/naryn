@@ -83,6 +83,7 @@
 }
 
 .emr_vtrack_check_params <- function(params) {
+    .emr_check_not_empty(params, "params")
     if (!length(params) == 1 && any(is.na(params))) {
         stop("Invalid params used for vtrack. NA cannot be used as params together with other values")
     }

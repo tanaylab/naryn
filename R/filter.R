@@ -538,8 +538,8 @@ emr_filter.create_from_name <- function(filter) {
 #' used or if the virtual track has a 'filter' or an 'id.map'.
 #'
 #' Note: 'time.shift' can be used only when 'keepref' is 'FALSE'.
-#' Note:  A zero length vector is interpreted by R as NULL, so \code{val=c()} would create
-#' a filter which returns all the values of \code{src}
+#' Note: \code{c()} is NULL in R, so \code{val=c()} creates
+#' a filter which returns all the values of \code{src}. Any other empty vector, such as \code{numeric(0)}, is an error.
 #'
 #' @param filter filter name. If NULL - a name would be generated automatically using \code{emr_filter.name}.
 #' @param src source (track name, virtual track name or id-time table). Can be a vector of track names.
@@ -560,6 +560,7 @@ emr_filter.create_from_name <- function(filter) {
 #' emr_extract("sparse_track", filter = "!f1 & f2")
 #' @export emr_filter.create
 emr_filter.create <- function(filter, src, keepref = FALSE, time.shift = NULL, val = NULL, expiration = NULL, operator = "=") {
+    .emr_check_not_empty(val, "val")
     .emr_filter.create(filter, src, keepref, time.shift, val, expiration, operator)
 }
 
@@ -808,6 +809,7 @@ emr_filter.attr.val <- function(filter, val) {
     if (!is.null(val) && !is.numeric(val)) {
         stop("'val' parameter must be a numeric vector", call. = FALSE)
     }
+    .emr_check_not_empty(val, "val")
 
     if (is_logical_filter) {
         filter.var$logical["val"] <- list(val)
