@@ -531,3 +531,64 @@ test_that("attributes with an empty value are kept", {
     emr_db.reload()
     expect_equal(emr_track.attr.export(), attrs[1, ])
 })
+
+# Two dbs that are connected one over the other; "ta" and "tb" are in both of them
+fresh_db_pair <- function(name) {
+    dbs <- normalizePath(c(fresh_db(paste0(name, "1")), fresh_db(paste0(name, "2"))))
+    emr_db.connect(dbs)
+    dbs
+}
+
+import_track <- function(track, value = 1, categorical = TRUE, space = "global", ...) {
+    df <- data.frame(id = seq_along(value), time = 1, value = value)
+    emr_track.import(track, space = space, categorical = categorical, src = df, ...)
+}
+
+test_that("a track that cannot be written completely does not replace the existing one", {
+    skip_on_cran()
+    skip_on_os("windows")
+    db <- fresh_db("lock_db_full_disk")
+    script <- withr::local_tempfile(fileext = ".R")
+    writeLines(c(
+        "a <- commandArgs(TRUE)",
+        "library(naryn, lib.loc = a[1])",
+        "emr_db.connect(a[2])",
+        "df <- data.frame(id = 2, time = 1:300, value = 1)",
+        "cat(tryCatch(emr_track.addto('ta', df), error = conditionMessage))"
+    ), script)
+    withr::local_envvar(R_LIBS = paste(.libPaths(), collapse = ":"))
+    lib <- dirname(getNamespaceInfo("naryn", "path"))
+    # files of more than 1 Kb cannot be written
+    cmd <- paste("trap '' XFSZ; ulimit -f 1; exec", file.path(R.home("bin"), "Rscript"), script, lib, db)
+    out <- system2("bash", c("-c", shQuote(cmd)), stdout = TRUE, stderr = TRUE)
+    expect_match(paste(out, collapse = "\n"), "Failed to write a track file")
+    emr_db.unload()
+    emr_db.connect(db)
+    expect_equal(emr_extract("ta")$id, 1)
+    expect_equal(list.files(db, "tmp"), character())
+})
+
+test_that("a track is moved to another file system", {
+    skip_if_not(file.access("/dev/shm", 2) == 0)
+    db1 <- fresh_db("lock_db_mv_fs")
+    db2 <- withr::local_tempdir(tmpdir = "/dev/shm")
+    emr_db.connect(c(db1, db2))
+    import_track("t", 1:1000)
+    file <- file.path(db1, "t.nrtrack")
+    Sys.chmod(file, "0640", use_umask = FALSE)
+    content <- readBin(file, "raw", 1e6)
+    # nothing is left behind when it fails
+    dir.create(file.path(db2, "t.nrtrack"))
+    expect_error(emr_track.mv("t", "t", space = db2), "Is a directory")
+    expect_equal(readBin(file, "raw", 1e6), content)
+    expect_equal(list.files(db2, "tmp"), character())
+    unlink(file.path(db2, "t.nrtrack"), recursive = TRUE)
+
+    emr_track.mv("t", "t", space = db2)
+    expect_false(file.exists(file))
+    expect_equal(readBin(file.path(db2, "t.nrtrack"), "raw", 1e6), content)
+    expect_equal(format(file.info(file.path(db2, "t.nrtrack"))$mode), "640")
+    expect_equal(emr_extract("t")$t, 1:1000)
+    emr_db.connect(db1)
+})
+

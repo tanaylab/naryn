@@ -21,6 +21,8 @@
 * `emr_track.rm`, `emr_track.mv` and `emr_track.logical.rm` remove the attributes of the old name, so a new track of that name does not get them. Attributes that were left by older versions are removed by `emr_db.reload`.
 * `emr_track.mv` of a logical track keeps its variables, fails if there is a track of the new name (the logical track was removed), and accepts a `space` with upper case letters.
 * Fixed the error message of `emr_track.mv` when the file of the track cannot be moved.
+* A track that cannot be written completely, for example because the disk is full, no longer replaces the existing track. **All the records of the track were lost.**
+* `emr_track.mv` to a db on another file system copies the whole track, and removes the original only then. **Tracks of more than 2 GB were cut, and the original was deleted.**
 * All the sessions that write to a db should use this version: an older one can still overwrite the changes of others.
 * Fixed `emr_track.percentile` for integer values: it returned `NaN`.
 * A filter without `val` on a virtual track selects the points at which the virtual track has at least one record: `params` and `keepref` of the virtual track are respected, and `time.shift` of the filter is always added to the one of the virtual track (also with `val`), even when they are equal. **Such filters can now select other points than before.**

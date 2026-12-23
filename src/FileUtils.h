@@ -4,7 +4,7 @@
 #include <functional>
 
 namespace FileUtils {
-    // Makes a fast copy of a file while preserving permissions.
+    // Makes a copy of a file while preserving permissions.
     // Throws TGLException on error, TGLException::code contains errno.
     void copy_file(const char *src, const char *tgt);
 

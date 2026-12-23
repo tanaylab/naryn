@@ -492,6 +492,10 @@ EMRTrack::TrackType EMRTrack::serialize(const char *filename, unsigned flags, EM
 	else if (track_type == DENSE) 
 		EMRTrackDense<T>::serialize(bfile, data, minid, maxid, flags);
 
+    // the end of the data is written only now
+    if (bfile.error() || bfile.close())
+        TGLError<EMRTrack>(FILE_ERROR, "Failed to write a track file %s: %s", filename, strerror(errno));
+
     return track_type;
 }
 
