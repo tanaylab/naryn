@@ -122,7 +122,7 @@ SEXP emr_import(SEXP _track, SEXP _db_id, SEXP _categorical, SEXP _src, SEXP _ad
         if (do_add) {
             // The track stays locked until it is written: otherwise the records that another session
             // adds in the meantime are lost.
-            locks = g_db->lock_tracks({db_id}, false);
+            locks = g_db->lock_tracks({db_id}, false, false);
 
             const EMRDb::TrackInfo *track_info = g_db->track_info(trackname);
 

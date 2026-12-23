@@ -73,7 +73,7 @@ SEXP emr_track_mv(SEXP _srctrack, SEXP _tgttrack, SEXP _db_id, SEXP _envir)
             }
         }
 
-        auto locks = g_db->lock_tracks({src_db_id, db_id}, true);
+        auto locks = g_db->lock_tracks({src_db_id, db_id}, true, true);
 
         src_track_info = g_db->track_info(src_trackname);
         if (!src_track_info || src_track_info->db_id != src_db_id)
@@ -174,7 +174,7 @@ SEXP emr_track_rm(SEXP _track, SEXP _update, SEXP _ltracks, SEXP _envir)
         set<string> db_ids{db_id};
         if (!ltracks.empty())
             db_ids.insert(g_db->grootdir());
-        auto locks = g_db->lock_tracks(db_ids, true);
+        auto locks = g_db->lock_tracks(db_ids, true, false);
 
         track_info = g_db->track_info(trackname);
         if (!track_info || track_info->db_id != db_id)

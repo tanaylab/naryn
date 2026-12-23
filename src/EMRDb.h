@@ -158,10 +158,11 @@ public:
     void set_tracks_attrs(const vector<string> &tracks, const vector<string> &attrs,
                           const vector<string> *vals);
 
-    // Writer locks that are held until the end of the scope. Taken by the order they are given.
+    // Writer locks that are held until the end of the scope. Taken by the order they are given, and then
+    // a shared lock of shared_filename, which keeps other sessions from writing to it.
     class WriterLocks {
     public:
-        WriterLocks(EMRDb &db, const vector<string> &filenames);
+        WriterLocks(EMRDb &db, const vector<string> &filenames, const string &shared_filename = "");
         ~WriterLocks() { release(); }
         WriterLocks(const WriterLocks &) = delete;
         WriterLocks &operator=(const WriterLocks &) = delete;
@@ -175,7 +176,9 @@ public:
 
     // Keeps other sessions from creating, replacing, moving or removing tracks of the dbs (in the global
     // db also logical tracks) and, if with_attrs, from changing their attributes. Reads the current state of what is locked.
-    unique_ptr<WriterLocks> lock_tracks(const set<string> &db_ids, bool with_attrs);
+    // new_name: a track is going to get a name in one of the dbs. Logical tracks are not created then, also
+    // when the global db is not one of db_ids.
+    unique_ptr<WriterLocks> lock_tracks(const set<string> &db_ids, bool with_attrs, bool new_name);
 
     // Raises an error if the track is patients.dob and a query is running: the query goes on with the ids it
     // has started with, so new records would be checked against the old ids.
@@ -277,7 +280,9 @@ protected:
     // Helper to acquire a persistent lock file for writing. Reentrant: a nested acquire of a
     // path this process already holds returns -1 and releases nothing, because closing any fd
     // on a file drops all of the process's fcntl locks on it.
-    int acquire_writer_lock(const string &base_filename);
+    // shared: a lock that several sessions can hold together, but not with a writer. The user might not be
+    // allowed to write to the file: if there is no lock file yet, -1 is returned and nothing is locked.
+    int acquire_writer_lock(const string &base_filename, bool shared = false);
     void release_writer_lock(int fd);
 
     // Writer locks currently held by this process, by lock-file path and by fd. Not guarded by

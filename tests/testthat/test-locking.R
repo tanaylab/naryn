@@ -1390,3 +1390,34 @@ test_that("a track is read again when its new file is older than the one before"
     })
     expect_equal(emr_extract("src")$src, 4:6)
 })
+
+test_that("a physical and a logical track of the same name are not created at the same time", {
+    skip_on_cran()
+    dbs <- fresh_db_pair("lock_db_pair")
+    in_background <- function(expr) parallel::mcparallel(tryCatch(expr, error = conditionMessage))
+
+    # the physical track waits while the logical one is created
+    lock <- lock_file(file.path(dbs[2], ".naryn"))
+    jobs <- list(
+        in_background(import_track("dx1", 1:3, space = dbs[2])),
+        in_background(import_track("dx2", 1:3, space = dbs[2], override = TRUE)),
+        in_background(emr_track.mv("tb", "dx3"))
+    )
+    Sys.sleep(1)
+    expect_null(in_other_process(emr_track.logical.create(paste0("dx", 1:3), rep("ta", 3), list(NULL, NULL, NULL))))
+    unlock_file(lock)
+    for (job in jobs) expect_match(toString(suppressWarnings(collect_process(job))), "already exists")
+
+    # and the other way round
+    lock <- lock_file(file.path(dbs[1], ".naryn"))
+    job <- in_background(emr_track.logical.create("dy", "ta"))
+    Sys.sleep(1)
+    expect_null(in_other_process(import_track("dy", 1:3, space = dbs[2])))
+    unlock_file(lock)
+    expect_match(toString(suppressWarnings(collect_process(job))), "already exists")
+
+    emr_db.reload()
+    expect_equal(emr_track.logical.ls(), paste0("dx", 1:3))
+    expect_equal(emr_track.ls("^d", db_id = dbs[2]), "dy")
+    expect_equal(emr_extract("dy")$dy, 1:3)
+})

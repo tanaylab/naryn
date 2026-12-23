@@ -283,9 +283,11 @@ void EMRDb::load_logical_tracks_from_disk() {
 
 void EMRDb::create_logical_tracks(const vector<pair<string, EMRLogicalTrack>> &tracks) {
     // Held from the checks until the list is written: otherwise another session might create a track of
-    // the same name, or remove the source. The list of tracks may be long and is not read again: whether
-    // a track of the global db is there now, and its type, are checked by its file.
+    // the same name, in any of the dbs, or remove the source. The lists of tracks may be long and are read
+    // again only if they have changed. The type of the source is checked by its file.
     WriterLocks locks(*this, {track_list_filename(m_rootdirs[0]), logical_tracks_filename()});
+    for (const auto &rootdir : m_rootdirs)
+        load_track_list(rootdir, NULL);
     load_logical_tracks(true);
 
     vector<string> created;
@@ -337,7 +339,7 @@ void EMRDb::create_logical_tracks(const vector<pair<string, EMRLogicalTrack>> &t
 
 void EMRDb::move_logical_track(const string &src, const string &tgt) {
     const string db_id = m_rootdirs[0];
-    unique_ptr<WriterLocks> locks = lock_tracks({db_id}, true);
+    unique_ptr<WriterLocks> locks = lock_tracks({db_id}, true, true);
 
     if (!logical_track_exists(src))
         verror("Track %s does not exist", src.c_str());
@@ -367,7 +369,7 @@ void EMRDb::set_logical_tracks_source(const vector<string> &tracks, const string
 }
 
 void EMRDb::remove_logical_track(const char *track_name, const bool &update, bool rm_vars) {
-    unique_ptr<WriterLocks> locks = lock_tracks({m_rootdirs[0]}, true);
+    unique_ptr<WriterLocks> locks = lock_tracks({m_rootdirs[0]}, true, false);
     string filename = logical_track_filename(string(track_name));
     if (unlink(filename.c_str()) == -1)
     {
@@ -885,7 +887,7 @@ void EMRDb::add_db(vector<string> &dbs, const string &db_id) {
 // The lock of a track list protects the track files of the db as well: they are created, replaced,
 // moved and removed under it. In the global db the list of logical tracks is locked together with it: a
 // logical track is created while its source and its name are checked, and a source does not disappear
-// from under it.
+// from under it. In the other dbs it is locked, by a shared lock, for a track that gets a new name.
 //
 // Reentrancy matters here, and not for style reasons: fcntl locks are per (process, file), not
 // per fd, and closing ANY fd on a locked file drops every lock the process holds on it. So a
@@ -895,7 +897,7 @@ void EMRDb::add_db(vector<string> &dbs, const string &db_id) {
 // rest of the outer critical section unprotected. We therefore hand the nested caller -1
 // ("someone above you already holds this") and let release_writer_lock ignore it; every call
 // site already treats -1 as "nothing to release".
-int EMRDb::acquire_writer_lock(const string &base_filename) {
+int EMRDb::acquire_writer_lock(const string &base_filename, bool shared) {
     string lock_path = base_filename + ".lock";
 
     if (m_held_lock_paths.find(lock_path) != m_held_lock_paths.end()) {
@@ -906,13 +908,18 @@ int EMRDb::acquire_writer_lock(const string &base_filename) {
     // same group-writable mode as every other file naryn writes. That is deliberate - anyone with
     // write access to the db already has to be in its group, so no extra widening is warranted.
     int fd = open(lock_path.c_str(), O_RDWR | O_CREAT, 0666);
+    if (fd == -1 && shared) {
+        fd = open(lock_path.c_str(), O_RDONLY, 0);
+        if (fd == -1 && (errno == ENOENT || errno == EACCES))
+            return -1;
+    }
     if (fd == -1) {
          verror("Failed to open lock file %s: %s", lock_path.c_str(), strerror(errno));
     }
 
     struct flock fl;
     memset(&fl, 0, sizeof(fl));
-    fl.l_type = F_WRLCK; // Exclusive Write Lock
+    fl.l_type = shared ? F_RDLCK : F_WRLCK;
 
     // Repeated attempts, and not F_SETLKW: it would miss a Ctrl-C that comes just before it, and NFS might
     // grant it long after the lock is released.
@@ -952,10 +959,12 @@ void EMRDb::release_writer_lock(int fd) {
 
 }
 
-EMRDb::WriterLocks::WriterLocks(EMRDb &db, const vector<string> &filenames) : m_db(db) {
+EMRDb::WriterLocks::WriterLocks(EMRDb &db, const vector<string> &filenames, const string &shared_filename) : m_db(db) {
     try {
         for (const auto &filename : filenames)
             m_fds.push_back(db.acquire_writer_lock(filename));
+        if (!shared_filename.empty())
+            m_fds.push_back(db.acquire_writer_lock(shared_filename, true));
     }
     catch (...) {
         release();
@@ -971,8 +980,9 @@ void EMRDb::WriterLocks::release() {
     }
 }
 
-unique_ptr<EMRDb::WriterLocks> EMRDb::lock_tracks(const set<string> &db_ids, bool with_attrs) {
+unique_ptr<EMRDb::WriterLocks> EMRDb::lock_tracks(const set<string> &db_ids, bool with_attrs, bool new_name) {
     vector<string> filenames;
+    string shared_filename;
 
     if (with_attrs) {
         for (const auto &db_id : db_ids)
@@ -982,8 +992,10 @@ unique_ptr<EMRDb::WriterLocks> EMRDb::lock_tracks(const set<string> &db_ids, boo
         filenames.push_back(track_list_filename(db_id));
     if (db_ids.count(m_rootdirs[0]))
         filenames.push_back(logical_tracks_filename());
+    else if (new_name)
+        shared_filename = logical_tracks_filename();
 
-    unique_ptr<WriterLocks> locks(new WriterLocks(*this, filenames));
+    unique_ptr<WriterLocks> locks(new WriterLocks(*this, filenames, shared_filename));
 
     for (const auto &db_id : db_ids) {
         reread_track_lists(db_id);
@@ -992,6 +1004,8 @@ unique_ptr<EMRDb::WriterLocks> EMRDb::lock_tracks(const set<string> &db_ids, boo
             load_tracks_attrs(db_id);
         }
     }
+    if (!shared_filename.empty())
+        load_logical_tracks(true);
     return locks;
 }
 
@@ -1062,7 +1076,7 @@ void EMRDb::write_track(const string &track, const string &db_id, bool categoric
 
         // Only now: writing the data may take long. Other sessions may have changed the tracks since
         // the caller checked them.
-        locks = lock_tracks({db_id}, false);
+        locks = lock_tracks({db_id}, false, true);
         has_overlap = check_track_write(track, db_id, override);
         // a new track does not get the variables that an earlier one left behind
         if (access(filename.c_str(), F_OK) && errno == ENOENT)
