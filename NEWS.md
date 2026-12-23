@@ -34,6 +34,8 @@
 * A call that fails because no db is connected no longer changes the umask of the session, and no longer makes later calls ignore the options or crash.
 * Multitasking no longer collects child processes that other code of the session started, such as those of the `parallel` package and of `pipe`.
 * The C++ functions are registered, so a call with a wrong number of arguments is an error.
+* Fixed `emr_cor` with `dataframe = TRUE` when an expression is repeated in `cor.exprs`: the rows were multiplied (1024 rows instead of 4 for two equal expressions and one bin). A repeated `factor.expr` was an error.
+* `emr_dist` and `emr_cor` fail when the last expression has no breaks. **Such an expression was silently ignored before.**
 
 # naryn 2.7.5
 

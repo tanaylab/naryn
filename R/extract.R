@@ -63,7 +63,7 @@
 #' @export emr_cor
 emr_cor <- function(..., cor.exprs = NULL, include.lowest = FALSE, right = TRUE, stime = NULL, etime = NULL, iterator = NULL, keepref = FALSE, filter = NULL, dataframe = FALSE, names = NULL) {
     args <- list(...)
-    if (length(args) < 2 || (length(args) %% 2 != 0 && (length(args) - 1) %% 2 != 0) || is.null(cor.exprs)) {
+    if (length(args) < 2 || length(args) %% 2 != 0 || is.null(cor.exprs)) {
         stop("Usage: emr_cor([factor.expr, breaks]+, cor.exprs, include.lowest = FALSE, right = TRUE, stime = NULL, etime = NULL, iterator = NULL, keepref = FALSE, filter = NULL)", call. = FALSE)
     }
     .emr_checkroot()
@@ -86,12 +86,11 @@ emr_cor <- function(..., cor.exprs = NULL, include.lowest = FALSE, right = TRUE,
 
     if (dataframe) {
         names <- names %||% first_exprs
-        res <- purrr::imap(res, ~ {
-            .x <- as.data.frame.table(.x)
-            colnames(.x) <- c(names, "i", "j", .y)
-            return(.x)
-        })
-        res <- purrr::reduce(res, dplyr::left_join, by = c(names, "i", "j"))
+        # all the matrices have the same cells in the same order
+        stats <- purrr::map(res, as.vector)
+        cells <- as.data.frame.table(res[[1]])
+        res <- cbind(cells[-ncol(cells)], stats)
+        colnames(res) <- c(names, "i", "j", names(stats))
     }
 
     res
@@ -146,7 +145,7 @@ emr_cor <- function(..., cor.exprs = NULL, include.lowest = FALSE, right = TRUE,
 #' @export emr_dist
 emr_dist <- function(..., include.lowest = FALSE, right = TRUE, stime = NULL, etime = NULL, iterator = NULL, keepref = FALSE, filter = NULL, dataframe = FALSE, names = NULL) {
     args <- list(...)
-    if (length(args) < 2 || (length(args) %% 2 != 0 && (length(args) - 1) %% 2 != 0)) {
+    if (length(args) < 2 || length(args) %% 2 != 0) {
         stop("Usage: emr_dist([expr, breaks]+, include.lowest = FALSE, right = TRUE, stime = NULL, etime = NULL, iterator = NULL, keepref = FALSE, filter = NULL)", call. = FALSE)
     }
     .emr_checkroot()

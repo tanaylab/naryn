@@ -218,3 +218,7 @@ test_that("emr_dist works with fractions", {
         count(dist_test)
     expect_equal(dist_res, df_res)
 })
+
+test_that("emr_dist fails when an expression has no breaks", {
+    expect_error(emr_dist("track1", c(100, 500), "track2", iterator = "track1"), "Usage")
+})

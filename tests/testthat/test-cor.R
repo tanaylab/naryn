@@ -129,3 +129,23 @@ test_that("emr_cor works with beat iterator", {
         expect_regression("cor.1") %>%
         expect_warning()
 })
+
+test_that("emr_cor with dataframe = TRUE and repeated expressions returns every value once", {
+    breaks <- c(100, 500, 1000)
+    m <- emr_cor("track1", breaks, cor.exprs = c("track1", "track1"))
+    df <- emr_cor("track1", breaks, cor.exprs = c("track1", "track1"), dataframe = TRUE)
+    expect_equal(dim(df), c(2 * 2 * 2, 8))
+    expect_equal(colnames(df), c("track1", "i", "j", "n", "e", "var", "cov", "cor"))
+    for (stat in names(m)) {
+        expect_equal(df[[stat]], as.vector(m[[stat]]))
+    }
+
+    df <- emr_cor("track1", breaks, "track1", breaks, cor.exprs = "track1", dataframe = TRUE, names = c("a", "b"))
+    expect_equal(df$n, as.vector(emr_dist("track1", breaks, "track1", breaks)))
+    df <- emr_cor("track1", breaks, "track1", breaks, cor.exprs = "track1", dataframe = TRUE)
+    expect_equal(colnames(df)[1:4], c("track1", "track1", "i", "j"))
+})
+
+test_that("emr_cor fails when an expression has no breaks", {
+    expect_error(emr_cor("track1", c(100, 500), "track2", cor.exprs = "track1", iterator = "track1"), "Usage")
+})
