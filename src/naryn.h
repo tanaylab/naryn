@@ -77,6 +77,7 @@ void rerror(const char *fmt, ...);
 
 void verror(const char *fmt, ...);
 
+// The warning is raised when the function that R called ends, see Naryn::raise_warnings
 void vwarning(const char *fmt, ...);
 
 void vdebug(const char *fmt, ...);
@@ -229,6 +230,16 @@ public:
 
     static int num_kids() { return s_kid_index; }
 
+    // Is there a session now? While R code is evaluated for a query, the calls it makes are nested in
+    // the session of the query.
+    static bool is_running() { return s_ref_count > 0; }
+    static bool is_interrupted() { return s_sigint_fired; }
+    static bool is_nested() { return s_ref_count > 1; }
+
+    // Calls a function on behalf of R (see naryn-init.cpp). If an error of R jumps out of it, the
+    // destructor of its Naryn object is skipped: the session is ended here. Then raises the warnings.
+    static SEXP call(SEXP (*func)(void *), void *data);
+
 protected:
     struct Shm {
         char          error_msg[10000];
@@ -265,12 +276,13 @@ protected:
     static vector<pid_t>        s_running_pids;
     static Shm                 *s_shm;
     static int                  s_fifo_fd;
+    static vector<string>       s_warnings;
+	static mode_t                      s_old_umask;
+	static TGLException::Error_handler s_old_error_handler;
+	static set<int>                    s_old_open_fds;
 
 	SEXP                        m_env;
-	mode_t                      m_old_umask;
-	TGLException::Error_handler m_old_error_handler;
 	unsigned                    m_old_protect_count;
-	set<int>                    m_old_open_fds;
 
     bool                        m_debug{false};
     bool                        m_multitasking_avail{false};
@@ -283,6 +295,11 @@ protected:
 
 	void load_options();
 	void end();
+	static void end_session();
+
+    // Raises the warnings that vwarning() keeps. R code that handles a warning might not return: all the
+    // C++ objects have to be gone. Does nothing while there is a session.
+    static void raise_warnings();
 
     static string  get_shm_sem_name();
     static string  get_fifo_sem_name();
@@ -302,6 +319,7 @@ protected:
 	friend void runprotect_all();
 	friend void rerror(const char *fmt, ...);
 	friend void verror(const char *fmt, ...);
+	friend void vwarning(const char *fmt, ...);
 };
 
 extern Naryn *g_naryn;

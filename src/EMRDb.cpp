@@ -3,7 +3,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <limits.h>
-#include <stdarg.h>
+#include <signal.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -38,6 +38,19 @@ EMRDb::~EMRDb() {
          itrack != m_tracks.end(); ++itrack) {
         delete itrack->second.track;
     }
+    free_replaced_tracks();
+}
+
+void EMRDb::free_replaced_tracks() {
+    for (EMRTrack *track : m_replaced_tracks)
+        delete track;
+    m_replaced_tracks.clear();
+}
+
+void EMRDb::unload(TrackInfo &info) {
+    if (info.track)
+        m_replaced_tracks.push_back(info.track);
+    info.track = NULL;
 }
 
 EMRTrack *EMRDb::track(const string &track) {
@@ -52,13 +65,13 @@ EMRTrack *EMRDb::track(const string &track) {
         if (itrack->second.track->timestamp() > itrack->second.timestamp)
         {
 #ifdef RNARYN
-            warn(
+            vwarning(
                 "Track %s seems to be modified outside of naryn.\n"
                 "This might slow down the performance.\n"
                 "Please call emr_db.reload to fix the problem",
                 track.c_str());
 #else
-            warn(
+            vwarning(
                 "Track %s seems to be modified outside of naryn.\n"
                 "This might slow down the performance.\n"
                 "Please call db_reload to fix the problem",
@@ -234,7 +247,7 @@ void EMRDb::load_logical_tracks_from_disk() {
                 }
                 else
                 {
-                    warn(
+                    vwarning(
                         "Invalid format of file %s. Please recreate the track and run emr_db.reload().",
                         filename);
                 }
@@ -488,7 +501,7 @@ void EMRDb::load_logical_tracks(bool force) {
 
         if (c != EOF || token != TRACK || !buf.empty())
         {
-            warn("Invalid format of file %s, rebuilding it",
+            vwarning("Invalid format of file %s, rebuilding it",
                      bf.file_name().c_str());
             bf.close();
             load_logical_tracks_from_disk();
@@ -627,7 +640,7 @@ void EMRDb::load_ids() {
             {
                 close(fd);
                 fd = -1;
-                warn("File %s is empty, rebuilding it", filename.c_str());
+                vwarning("File %s is empty, rebuilding it", filename.c_str());
                 create_ids_file();
                 continue;
             }
@@ -655,7 +668,7 @@ void EMRDb::load_ids() {
                     sizeof(unsigned) ||
                 *(int *)m_shmem_ids != IDS_SIGNATURE)
             {
-                warn("Invalid format of %s file, rebuilding it",
+                vwarning("Invalid format of %s file, rebuilding it",
                          filename.c_str());
                 create_ids_file();
                 continue;
@@ -754,8 +767,7 @@ bool EMRDb::rebuild_ids_file_on_dob_change() {
         Name2Track::iterator itrack = m_tracks.find(DOB_TRACKNAME);
         if (itrack != m_tracks.end() && itrack->second.track &&
             get_file_mtime(fs) != itrack->second.track->timestamp()){
-            delete itrack->second.track;
-            itrack->second.track = NULL;
+            unload(itrack->second);
         }
 
         vdebug("'%s' track had been updated, rebuilding %s file\n",
@@ -865,26 +877,6 @@ void EMRDb::release_writer_lock(int fd) {
     }
     close(fd); // Closing fd releases the fcntl lock automatically
 
-    if (m_held_lock_fds.empty()) {
-        vector<string> warnings;
-        warnings.swap(m_postponed_warnings);
-        for (const auto &warning : warnings)
-            vwarning("%s", warning.c_str());
-    }
-}
-
-void EMRDb::warn(const char *fmt, ...) {
-    va_list ap;
-    char buf[1000];
-
-    va_start(ap, fmt);
-    vsnprintf(buf, sizeof(buf), fmt, ap);
-    va_end(ap);
-
-    if (m_held_lock_fds.empty())
-        vwarning("%s", buf);
-    else
-        m_postponed_warnings.push_back(buf);
 }
 
 EMRDb::WriterLocks::WriterLocks(EMRDb &db, const vector<string> &filenames) : m_db(db) {
@@ -1096,7 +1088,7 @@ void EMRDb::clear(string db_id) {
     //go over the tracks list, delete tracks from the relevant dir_idx
     for (auto itrack = m_tracks.begin(); itrack != m_tracks.end();) {
         if (itrack->second.db_id == db_id) {
-            delete itrack->second.track;
+            unload(itrack->second);
             itrack = m_tracks.erase(itrack);
         } else {
             // the db is going away, so it no longer shadows anything either
@@ -1121,7 +1113,8 @@ void EMRDb::refresh(bool force) {
         verror("Database was not loaded. Please call db_connect.");
 #endif
     vdebug("EMRDb::refresh()\n");
-    ++m_transact_id;
+    if (!Naryn::is_nested()) // otherwise the ids might change in the middle of a query
+        ++m_transact_id;
 
     for (auto db_id = m_rootdirs.begin(); db_id != m_rootdirs.end(); db_id++) {
         load_track_list(*db_id, NULL, force);
@@ -1361,7 +1354,7 @@ void EMRDb::load_track_list(string db_id, BufferedFile *_pbf, bool force){
             verror("Failed to read file %s: %s", pbf->file_name().c_str(), strerror(errno));
 
         if (c != EOF){
-            warn("Invalid format of file %s, rebuilding it", pbf->file_name().c_str());
+            vwarning("Invalid format of file %s, rebuilding it", pbf->file_name().c_str());
             pbf->close(); // release the read lock
             create_track_list_file(db_id, _pbf);
             track_list.clear();
@@ -1489,7 +1482,7 @@ void EMRDb::load_track_list(string db_id, BufferedFile *_pbf, bool force){
         if ((itrack->second.db_id == db_id) || itrack->second.overridden){
             if (track_list.find(itrack->first) == track_list.end())
                 next_owners.insert(itrack->second.dbs.begin(), itrack->second.dbs.end());
-            delete itrack->second.track;
+            unload(itrack->second);
             itrack = m_tracks.erase(itrack);
         }
         else
@@ -1559,7 +1552,7 @@ void EMRDb::load_track(const char *track_name, const string& db_id){
                 // registered - the stranded state this bookkeeping exists to avoid, and one
                 // no caller catches, since they all test m_tracks rather than the disk.
                 // Taking ownership here would bury that copy, so name it instead.
-                warn("Track %s also exists in %s, which takes priority over %s, but is not listed there. That copy stays hidden until %s is reloaded.",
+                vwarning("Track %s also exists in %s, which takes priority over %s, but is not listed there. That copy stays hidden until %s is reloaded.",
                          track_name, m_rootdirs[i].c_str(), db_id.c_str(), m_rootdirs[i].c_str());
             }
         }
@@ -1574,7 +1567,7 @@ void EMRDb::load_track(const char *track_name, const string& db_id){
                 }
             }
 
-            delete itrack->second.track;
+            unload(itrack->second);
             m_tracks.erase(itrack);
         }
 
@@ -1665,9 +1658,7 @@ void EMRDb::unload_track(const char *track_name, const bool& overridden, const b
             
         }
 
-        delete itrack->second.track;
-        itrack->second.track = NULL;
-
+        unload(itrack->second);
         m_tracks.erase(track_name);
 
         if (!soft) {
@@ -1915,7 +1906,7 @@ void EMRDb::load_tracks_attrs(string db_id)
 
             if (c != EOF || token != TRACK || !buf.empty())
             {
-                warn("Invalid format of file %s, rebuilding it",
+                vwarning("Invalid format of file %s, rebuilding it",
                          bf.file_name().c_str());
                 bf.close();
                 create_tracks_attrs_file(db_id);

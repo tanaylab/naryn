@@ -544,6 +544,147 @@ import_track <- function(track, value = 1, categorical = TRUE, space = "global",
     emr_track.import(track, space = space, categorical = categorical, src = df, ...)
 }
 
+test_that("a session keeps working after a warning is turned into an error", {
+    db <- fresh_db("lock_db_warning_error")
+    import_track("patients.dob", rep(1, 9), categorical = FALSE)
+    corrupt <- function(file) writeBin(charToRaw("corrupt"), file.path(db, file))
+    raise <- list(
+        function() {
+            corrupt(".attrs")
+            emr_track.attr.set("tb", "b", "v")
+        },
+        function() {
+            corrupt(".logical_tracks")
+            emr_track.logical.ls()
+        },
+        function() {
+            withr::local_options(emr_warning.itr.no.filter.size = 5)
+            emr_extract("ta", iterator = 1, stime = 1, etime = 9)
+        },
+        function() emr_extract("ta", iterator = 3e9, stime = 1, etime = 9), # a warning of R itself
+        function() {
+            emr_db.subset(data.frame(id = 1:4), 1, FALSE)
+            emr_db.subset(data.frame(id = 1:5), 1, FALSE)
+        }
+    )
+    state <- function() list(emr_extract("ta"), Sys.umask(), list.files("/proc/self/fd"))
+    expected <- state()
+    for (f in raise) {
+        res <- in_other_process({
+            as_error <- withr::with_options(list(warn = 2), tryCatch(f(), error = conditionMessage))
+            res <- list(as_error, state())
+            caught <- tryCatch(f(), warning = conditionMessage)
+            c(res, caught, list(state()))
+        })
+        expect_length(res, 4)
+        expect_match(res[[1]], res[[3]], fixed = TRUE)
+        for (i in c(2, 4)) {
+            expect_equal(res[[i]][[2]], expected[[2]])
+            expect_equal(length(res[[i]][[3]]), length(res[[2]][[3]]))
+            expect_true(all(res[[i]][[1]]$id %in% 1:9))
+        }
+    }
+})
+
+test_that("a warning is raised also when the call fails", {
+    db <- fresh_db("lock_db_warning_and_error")
+    writeBin(charToRaw("corrupt"), file.path(db, ".attrs"))
+    expect_warning(expect_error(emr_track.attr.set(c("ta", "none"), c("a", "a"), c("", "")), "does not exist"), NA)
+    fail_commits(file.path(db, ".ta.attrs"))
+    expect_warning(expect_error(emr_track.attr.set("ta", "a", "v"), "Failed to write"), "Invalid format")
+})
+
+test_that("a query is not affected by changes that are made while it runs", {
+    skip_on_cran()
+    db <- fresh_db("lock_db_nested")
+    n <- 3000
+    old <- as.numeric(seq_len(n))
+    import_track("src", old)
+    emr_track.logical.create("l", "src", seq_len(n - 1))
+    replace_src <- function() import_track("src", rep(7, n), override = TRUE)
+    changes <- list(
+        function() stopifnot(is.null(in_other_process(replace_src()))),
+        replace_src,
+        function() {
+            emr_track.rm("src", force = TRUE)
+            replace_src()
+        },
+        function() {
+            replace_src()
+            emr_db.reload()
+        }
+    )
+    for (change in changes) {
+        import_track("src", old, override = TRUE)
+        res <- in_other_process({
+            done <- FALSE
+            f <- function(x) {
+                if (!done) {
+                    done <<- TRUE
+                    change()
+                    stopifnot(emr_track.exists("src"), !is.null(emr_track.info("src")))
+                }
+                x
+            }
+            during <- emr_extract("f(src)", iterator = "src", keepref = TRUE)[[4]]
+            list(during, emr_extract("src", keepref = TRUE)$src)
+        })
+        expect_equal(res, list(old, rep(7, n)))
+    }
+})
+
+test_that("a track that is replaced while the filter of a logical track is created does not crash", {
+    skip_on_cran()
+    fresh_db("lock_db_nested_filter")
+    n <- 3000
+    import_track("src", rep(1, n))
+    emr_track.logical.create("l", "src", 1)
+    create_filter <- .create_logical_track_filter
+    testthat::local_mocked_bindings(.create_logical_track_filter = function(..., env = parent.frame()) {
+        force(env)
+        in_other_process(import_track("src", rep(1:2, n / 2), override = TRUE))
+        create_filter(..., env = env)
+    }, .package = "naryn")
+    for (iterator in list("l", NULL)) {
+        res <- in_other_process(emr_extract("l", iterator = iterator))
+        expect_equal(res$id, seq_len(n))
+        import_track("src", rep(1, n), override = TRUE)
+    }
+})
+
+test_that("a nested call sees the tracks and filters that it creates", {
+    fresh_db("lock_db_nested_create")
+    f <- function(x) {
+        if (!emr_track.exists("new")) {
+            import_track("new", 1:3)
+            emr_track.logical.create("lnew", "new", 2)
+            emr_track.attr.set("new", "a", "v")
+            emr_filter.create("fnew", "lnew")
+            withr::defer(emr_filter.rm("fnew"))
+            stopifnot(
+                identical(emr_extract("new", filter = "fnew")$id, 2L),
+                identical(emr_track.attr.get("new", "a"), "v")
+            )
+        }
+        x
+    }
+    expect_equal(emr_extract("f(ta)", iterator = "ta")[[4]], 1)
+    expect_true(all(emr_track.exists(c("new", "lnew"))))
+})
+
+test_that("the db cannot be replaced by an expression of a query", {
+    db <- fresh_db("lock_db_nested_connect")
+    f <- function(x) emr_db.connect(db)
+    g <- function(x) emr_db.unload()
+    expect_true(in_other_process({
+        res <- tryCatch(emr_extract("g(ta)", iterator = "ta"), error = conditionMessage)
+        stopifnot(grepl("while a query is running", res), nrow(emr_extract("ta")) == 1)
+        res <- tryCatch(emr_extract("f(ta)", iterator = "ta"), error = conditionMessage)
+        emr_db.connect(db)
+        grepl("while a query is running", res) && nrow(emr_extract("ta")) == 1
+    }))
+})
+
 test_that("a track that cannot be written completely does not replace the existing one", {
     skip_on_cran()
     skip_on_os("windows")

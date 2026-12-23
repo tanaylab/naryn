@@ -188,6 +188,15 @@ public:
     bool is_in_subset(unsigned id) const { return m_ids_subset.empty() || m_ids_subset.find(id) != m_ids_subset.end(); }
     void clear_ids_subset(bool warn);
     int get_db_idx(const string& db_id);
+
+    // Frees the tracks that were removed from the memory during the session (see unload)
+    void free_replaced_tracks();
+
+    // Releases all the writer locks
+    void release_writer_locks() {
+        while (!m_held_lock_fds.empty())
+            release_writer_lock(m_held_lock_fds.begin()->first);
+    }
     // Records db_id as another db holding a copy of a track, keeping
     // TrackInfo::dbs ordered by db priority and free of duplicates.
     void add_db(vector<string> &dbs, const string &db_id);
@@ -251,10 +260,12 @@ protected:
     std::set<string> m_held_lock_paths;
     std::map<int, string> m_held_lock_fds;
 
-    // Raises a warning, or postpones it until the last writer lock is released: R code that handles
-    // a warning may never return here, and the lock would stay held.
-    void warn(const char *fmt, ...);
-    vector<string> m_postponed_warnings;
+    // Tracks that are no longer in m_tracks. The query that is running might still use them: they are
+    // freed when it ends.
+    vector<EMRTrack *> m_replaced_tracks;
+
+    // Removes the track of info from the memory
+    void unload(TrackInfo &info);
 
     // make sure that rootdirs are readable
     void validate_rootdirs(const vector<string> &rootdirs);
