@@ -96,6 +96,18 @@ const EMRTrack::FuncInfo EMRTrack::FUNC_INFOS[EMRTrack::NUM_FUNCS] = {
     { "dt2.latest",           true,       true,         false }
 };
 
+bool EMRTrack::is_categorical(const char *filename)
+{
+    int header[4]; // signature, track type, data type, flags
+    BufferedFile bf;
+
+    if (bf.open(filename, "r"))
+        verror("Opening file %s: %s", filename, strerror(errno));
+    if (bf.read(header, sizeof(header)) != sizeof(header) || header[0] != SIGNATURE)
+        TGLError<EMRTrack>(BAD_FORMAT, "Invalid format of track file %s", filename);
+    return header[3] & IS_CATEGORICAL;
+}
+
 EMRTrack *EMRTrack::unserialize(const char *name, const char *filename)
 {
     int fd = -1;

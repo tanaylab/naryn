@@ -63,6 +63,9 @@ public:
 
     unsigned flags() const { return m_flags; }
     bool     is_categorical() const { return m_flags & IS_CATEGORICAL; }
+
+    // The same, read from the file of a track
+    static bool is_categorical(const char *filename);
     bool     is_quantitative() const { return !is_categorical(); }
 
     unsigned minid() const { return m_min_id; }
@@ -491,6 +494,10 @@ EMRTrack::TrackType EMRTrack::serialize(const char *filename, unsigned flags, EM
 		EMRTrackSparse<T>::serialize(bfile, data, num_unique_ids, flags);
 	else if (track_type == DENSE) 
 		EMRTrackDense<T>::serialize(bfile, data, minid, maxid, flags);
+
+    // the end of the data is written only now
+    if (bfile.error() || bfile.close())
+        TGLError<EMRTrack>(FILE_ERROR, "Failed to write a track file %s: %s", filename, strerror(errno));
 
     return track_type;
 }

@@ -4,13 +4,22 @@
 #include <functional>
 
 namespace FileUtils {
-    // Makes a fast copy of a file while preserving permissions.
+    // Makes a copy of a file while preserving permissions.
     // Throws TGLException on error, TGLException::code contains errno.
     void copy_file(const char *src, const char *tgt);
 
     // Renames a file or copies it, if the target is located in a different file system.
     // Throws TGLException on error, TGLException::code contains errno.
     void move_file(const char *src, const char *tgt);
+
+    // Removes a directory with all that is in it. Does nothing if there is no such directory.
+    // Throws TGLException on error, TGLException::code contains errno.
+    void remove_dir(const char *path);
+
+    // Renames a directory or copies it with all that is in it, if the target is located in a different
+    // file system. Replaces the target. Does nothing if there is no source. If it fails, the source stays.
+    // Throws TGLException on error, TGLException::code contains errno.
+    void move_dir(const char *src, const char *tgt);
 
     // Replaces tgt in a single step: calls writer() with a staging path in tgt's own directory,
     // then renames that file into place. A concurrent reader therefore sees either the complete

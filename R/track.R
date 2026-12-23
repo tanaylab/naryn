@@ -45,12 +45,6 @@
     paste0(.emr_track.dir(track), "/", track, ".nrtrack")
 }
 
-.emr_dir.mv <- function(src, tgt) {
-    dir.create(tgt, mode = "0777")
-    file.copy(paste0(src, "/."), tgt, recursive = TRUE)
-    unlink(src, recursive = TRUE)
-}
-
 ._emr_backward_comp_space <- function(space) {
     if (is.null(space)) {
         return(NULL)
@@ -272,6 +266,8 @@ emr_track.exists <- function(track, db_id = NULL) {
     }
     .emr_checkroot()
 
+    db_id <- normalize_db_id(db_id)
+
     if (length(track) == 1) {
         track_exists <- single_track_exists(track, db_id)
     } else {
@@ -279,6 +275,13 @@ emr_track.exists <- function(track, db_id = NULL) {
     }
 
     return(track_exists)
+}
+
+# The dbs are known by their absolute paths, see emr_db.connect
+normalize_db_id <- function(db_id) {
+    if (!is.null(db_id)) {
+        normalizePath(db_id, mustWork = FALSE)
+    }
 }
 
 single_track_exists <- function(track, db_id = NULL) {
@@ -581,6 +584,7 @@ emr_track.current_db <- function(track, dataframe = FALSE) {
 #' @export emr_track.ls
 emr_track.ls <- function(..., db_id = NULL, ignore.case = FALSE, perl = FALSE, fixed = FALSE, useBytes = FALSE) {
     .emr_checkroot()
+    db_id <- normalize_db_id(db_id)
     if (!is.null(db_id)) {
         if (db_id == .naryn$EMR_GROOT) {
             return(emr_track.global.ls(..., ignore.case = ignore.case, perl = perl, fixed = fixed, useBytes = useBytes))
@@ -683,36 +687,8 @@ emr_track.mv <- function(src, tgt, space = NULL) {
         stop(sprintf("Track %s already exists", tgt), call. = FALSE)
     }
 
-    if (emr_track.logical.exists(src)) {
-        recreate_logical_track(src, tgt, emr_track.logical.info(src)$source)
-        dirname1 <- .emr_track.logical.var.dir(src)
-        dirname2 <- .emr_track.logical.pyvar.dir(src)
-        tgt_dirname1 <- .emr_track.logical.var.dir(tgt)
-        tgt_dirname2 <- .emr_track.logical.pyvar.dir(tgt)
-    } else {
-        # when moving a physical track we need
-        # to move all the ltracks which depend
-        # on it
-        dependent_ltracks <- get_dependent_ltracks(src)
-        dirname1 <- .emr_track.var.dir(src)
-        dirname2 <- .emr_track.pyvar.dir(src)
-
-        .emr_call("emr_track_mv", src, tgt, space, .emr_env())
-
-        for (ltrack in dependent_ltracks) {
-            recreate_logical_track(ltrack, ltrack, tgt)
-        }
-        tgt_dirname1 <- .emr_track.var.dir(tgt)
-        tgt_dirname2 <- .emr_track.pyvar.dir(tgt)
-    }
-
-    if (file.exists(dirname1)) {
-        .emr_dir.mv(dirname1, tgt_dirname1)
-    }
-
-    if (file.exists(dirname2)) {
-        .emr_dir.mv(dirname2, tgt_dirname2)
-    }
+    # its attributes, its variables and the logical tracks that depend on it follow it
+    invisible(.emr_call("emr_track_mv", src, tgt, space, .emr_env()))
 }
 
 
@@ -916,22 +892,7 @@ remove_track <- function(track, force = TRUE, update = TRUE) {
     }
 
     if (answer == "Y" || answer == "YES") {
-        dirname1 <- .emr_track.var.dir(track)
-        dirname2 <- .emr_track.pyvar.dir(track)
-
-        for (ltrack in dependent_ltracks) {
-            emr_track.logical.rm(ltrack, force = TRUE)
-        }
-
-        .emr_call("emr_track_rm", track, update, new.env(parent = parent.frame()))
-
-        if (file.exists(dirname1)) {
-            unlink(dirname1, recursive = TRUE)
-        }
-
-        if (file.exists(dirname2)) {
-            unlink(dirname2, recursive = TRUE)
-        }
+        invisible(.emr_call("emr_track_rm", track, update, dependent_ltracks, new.env(parent = parent.frame())))
     }
 }
 

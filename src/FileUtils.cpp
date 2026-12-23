@@ -1,16 +1,14 @@
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <ftw.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
 #include <string>
-#if defined(__APPLE__)
-    #include <copyfile.h>
-#else
-    #include <sys/sendfile.h>
-#endif
+#include <vector>
 #include <sys/stat.h>
 #include <sys/types.h>
 
@@ -36,22 +34,39 @@ void FileUtils::copy_file(const char *src, const char *tgt) {
         TGLError(errno, "Error trying to stat file %s: %s", src, strerror(errno));
     if ((tgtfd.fd = creat(tgt, srcstat.st_mode)) == -1)
         TGLError(errno, "Error opening file %s for writing: %s", tgt, strerror(errno));
-#if defined(__APPLE__)
-    copyfile_state_t s;
-    s = copyfile_state_alloc();
-    if (fcopyfile(tgtfd.fd, srcfd.fd, s, COPYFILE_ALL) == -1)
-        TGLError(errno, "Error copying file %s to %s: %s", src, tgt, strerror(errno));
-    copyfile_state_free(s);
-#else
-    if (sendfile(tgtfd.fd, srcfd.fd, NULL, srcstat.st_size) == -1)
-        TGLError(errno, "Error copying file %s to %s: %s\n", src, tgt, strerror(errno));
-#endif
+    // tgt might have existed, and then creat keeps its mode
+    if (fchmod(tgtfd.fd, srcstat.st_mode & 07777) == -1)
+        TGLError(errno, "Error setting permissions of %s: %s", tgt, strerror(errno));
+
+    std::vector<char> buf(1 << 20);
+    ssize_t num_read;
+
+    while ((num_read = read(srcfd.fd, buf.data(), buf.size()))) {
+        if (num_read == -1) {
+            if (errno == EINTR)
+                continue;
+            TGLError(errno, "Error reading file %s: %s", src, strerror(errno));
+        }
+        for (ssize_t pos = 0; pos < num_read;) {
+            ssize_t num_written = write(tgtfd.fd, buf.data() + pos, num_read - pos);
+            if (num_written != -1)
+                pos += num_written;
+            else if (errno != EINTR)
+                TGLError(errno, "Error writing file %s: %s", tgt, strerror(errno));
+        }
+    }
+
+    int fd = tgtfd.fd;
+    tgtfd.fd = -1;
+    if (close(fd) == -1)
+        TGLError(errno, "Error writing file %s: %s", tgt, strerror(errno));
 }
 
 void FileUtils::move_file(const char *src, const char *tgt) {
     if (rename(src, tgt) == -1) {
         if (errno == EXDEV) {
-            FileUtils::copy_file(src, tgt);
+            // tgt appears only when it is complete, and only then src is removed
+            FileUtils::atomic_write(tgt, [src](const char *path) { FileUtils::copy_file(src, path); });
             if (unlink(src) == -1) {
                 auto olderrno = errno;
                 unlink(tgt);
@@ -60,6 +75,76 @@ void FileUtils::move_file(const char *src, const char *tgt) {
         } else
             TGLError(errno, "Error moving file %s to %s: %s\n", src, tgt, strerror(errno));
     }
+}
+
+void FileUtils::remove_dir(const char *path) {
+    // the contents of a directory come before it, and links are not followed
+    auto remove_entry = [](const char *entry, const struct stat *, int, struct FTW *) { return remove(entry); };
+
+    if (nftw(path, remove_entry, 16, FTW_DEPTH | FTW_PHYS) && errno != ENOENT)
+        TGLError(errno, "Error removing directory %s: %s", path, strerror(errno));
+}
+
+// tgt must exist
+static void copy_dir(const std::string &src, const std::string &tgt) {
+    struct stat fs;
+    std::vector<std::string> names;
+    DIR *dir = opendir(src.c_str());
+
+    if (!dir)
+        TGLError(errno, "Error opening directory %s: %s", src.c_str(), strerror(errno));
+    errno = 0;
+    while (struct dirent *entry = readdir(dir)) {
+        if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, ".."))
+            names.push_back(entry->d_name);
+        errno = 0;
+    }
+    int err = errno;
+    closedir(dir);
+    if (err)
+        TGLError(err, "Error reading directory %s: %s", src.c_str(), strerror(err));
+
+    for (const auto &name : names) {
+        const std::string src_path = src + "/" + name;
+        const std::string tgt_path = tgt + "/" + name;
+
+        if (stat(src_path.c_str(), &fs) == -1)
+            TGLError(errno, "Error trying to stat %s: %s", src_path.c_str(), strerror(errno));
+        if (S_ISDIR(fs.st_mode)) {
+            if (mkdir(tgt_path.c_str(), 0700) == -1)
+                TGLError(errno, "Error creating directory %s: %s", tgt_path.c_str(), strerror(errno));
+            copy_dir(src_path, tgt_path);
+        } else
+            FileUtils::copy_file(src_path.c_str(), tgt_path.c_str());
+    }
+
+    if (stat(src.c_str(), &fs) == -1 || chmod(tgt.c_str(), fs.st_mode & 07777) == -1)
+        TGLError(errno, "Error setting permissions of %s: %s", tgt.c_str(), strerror(errno));
+}
+
+void FileUtils::move_dir(const char *src, const char *tgt) {
+    if (access(src, F_OK) == -1 && errno == ENOENT)
+        return;
+
+    remove_dir(tgt);
+    if (rename(src, tgt) != -1)
+        return;
+    if (errno != EXDEV)
+        TGLError(errno, "Error moving directory %s to %s: %s", src, tgt, strerror(errno));
+
+    // tgt appears only when it is complete, and only then src is removed
+    std::string stage = std::string(tgt) + ".tmp.XXXXXX";
+    if (!mkdtemp(&stage[0]))
+        TGLError(errno, "Error creating a staging directory for %s: %s", tgt, strerror(errno));
+    try {
+        copy_dir(src, stage);
+        if (rename(stage.c_str(), tgt) == -1)
+            TGLError(errno, "Error moving directory %s to %s: %s", stage.c_str(), tgt, strerror(errno));
+    } catch (...) {
+        remove_dir(stage.c_str());
+        throw;
+    }
+    remove_dir(src);
 }
 
 void FileUtils::atomic_write(const char *tgt, const std::function<void(const char *)> &writer) {

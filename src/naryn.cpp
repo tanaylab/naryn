@@ -37,7 +37,7 @@ struct sigaction         Naryn::s_old_sigint_act;
 struct sigaction         Naryn::s_old_sigalrm_act;
 struct sigaction         Naryn::s_old_sigchld_act;
 int                      Naryn::s_ref_count = 0;
-int                      Naryn::s_sigint_fired = 0;
+volatile sig_atomic_t    Naryn::s_sigint_fired = 0;
 bool                     Naryn::s_sigalrm_fired = 0;
 unsigned                 Naryn::s_protect_counter = 0;
 bool                     Naryn::s_is_kid = false;
@@ -48,6 +48,10 @@ int                      Naryn::s_kid_index;
 vector<pid_t>            Naryn::s_running_pids;
 Naryn::Shm              *Naryn::s_shm = (Naryn::Shm *)MAP_FAILED;
 int                      Naryn::s_fifo_fd = -1;
+vector<string>           Naryn::s_warnings;
+mode_t                   Naryn::s_old_umask;
+TGLException::Error_handler Naryn::s_old_error_handler;
+set<int>                 Naryn::s_old_open_fds;
 
 Naryn *g_naryn = NULL;
 unsigned g_transact_id = 0;
@@ -56,7 +60,7 @@ Naryn::Naryn(SEXP _env, bool check_db) :
 	m_env(_env)
 {
 	if (!s_ref_count) {
-		m_old_umask = umask(07);
+		s_old_umask = umask(07);
 
         ++g_transact_id;
 
@@ -72,7 +76,7 @@ Naryn::Naryn(SEXP _env, bool check_db) :
         s_fifo_fd = -1;
         s_running_pids.clear();
 
-		m_old_error_handler = TGLException::set_error_handler(TGLException::throw_error_handler);
+		s_old_error_handler = TGLException::set_error_handler(TGLException::throw_error_handler);
 
 		struct sigaction new_act;
 
@@ -95,7 +99,7 @@ Naryn::Naryn(SEXP _env, bool check_db) :
         sigaction(SIGCHLD, &new_act, &s_old_sigchld_act);
 
 		// record the currently opened file descriptors
-		get_open_fds(m_old_open_fds);
+		get_open_fds(s_old_open_fds);
 
 		load_options();
 	}
@@ -107,6 +111,8 @@ Naryn::Naryn(SEXP _env, bool check_db) :
 
 	if (s_ref_count == 1)
 		g_naryn = this;
+	else
+		g_naryn->m_env = _env; // call() restores it
 
     vdebug("Starting Naryn\n");
     if (check_db) {
@@ -114,7 +120,10 @@ Naryn::Naryn(SEXP _env, bool check_db) :
             if (!g_db)
                 verror("Database was not loaded. Please call emr_db.init.");
 
-            g_db->refresh();  // refresh the DB at the beginning of new transaction
+            // Refresh the DB at the beginning of new transaction. Not in a nested call: the query that
+            // evaluates it goes on with the tracks and the ids it has started with.
+            if (!is_nested())
+                g_db->refresh();
         } catch (...) {
             end();  // the destructor is not called when the constructor throws
             throw;
@@ -127,77 +136,149 @@ void Naryn::end()
     vdebug("Ending Naryn\n");
 	s_ref_count--;
 
-	if (!s_ref_count) {
-        // if this is a child, do not detach from shared memory and do not deallocate the semaphore:
-        // if exception is thrown ~RdbInitializer is called first and then the child might need
-        // to write the error into the shared memory
-        if (!s_is_kid) {
-            if (s_shm_sem != SEM_FAILED) {
-                SemLocker sl(s_shm_sem);
-                SigBlocker sb;
-
-                // kill all the remaining child processes
-                for (vector<pid_t>::const_iterator ipid = s_running_pids.begin(); ipid != s_running_pids.end(); ++ipid) {
-                    vdebug("Forcefully terminating process %d\n", *ipid);
-                    kill(*ipid, SIGTERM);
-                }
-            }
-
-            // after SIGTERM is sent to all the kids let's wait till sigchld_hander() burries them all
-            while (1) {
-                SigBlocker sb;
-                check_kids_state(true);
-                if (s_running_pids.empty())
-                    break;
-
-                vdebug("Waiting for %ld child processes to end\n", s_running_pids.size());
-                sigsuspend(&sb.oldsigset);
-            }
-
-            if (s_shm_sem != SEM_FAILED)
-                sem_close(s_shm_sem); // semaphore should be already unlinked, only need to close it
-
-            if (s_fifo_sem != SEM_FAILED)
-                sem_close(s_fifo_sem);
-
-            if (s_shm != (Shm *)MAP_FAILED)
-                munmap((char*)s_shm, sizeof(Shm)); // needs to be char * for some versions of Solaris
-
-            unlink(get_fifo_name().c_str());
-        }
-
-        if (s_fifo_fd != -1)
-            close(s_fifo_fd);
-
-        TGLException::set_error_handler(m_old_error_handler);
-
-        // reset alarm, otherwise it might fire later when we exit from the library
-        alarm(0);
-
-		// Rf_install old signal handlers
-		sigaction(SIGINT, &s_old_sigint_act, NULL);
-        sigaction(SIGALRM, &s_old_sigalrm_act, NULL);
-        sigaction(SIGCHLD, &s_old_sigchld_act, NULL);
-
-		// close all file descriptors opened during the transact
-		set<int> open_fds;
-		get_open_fds(open_fds);
-		for (set<int>::const_iterator ifd = open_fds.begin(); ifd != open_fds.end(); ++ifd) {
-			if (m_old_open_fds.find(*ifd) == m_old_open_fds.end())
-				close(*ifd);
-		}
-
-		umask(m_old_umask);
-
-		// do not revert to R's default error report
-	}
+	if (!s_ref_count)
+		end_session();
 
 	// deal with PROTECT / UNPROTECT
 	runprotect(s_protect_counter - m_old_protect_count);
 	s_protect_counter = m_old_protect_count;
+}
 
-	if (!s_ref_count)
-		g_naryn = NULL;
+void Naryn::end_session()
+{
+    // if this is a child, do not detach from shared memory and do not deallocate the semaphore:
+    // if exception is thrown ~RdbInitializer is called first and then the child might need
+    // to write the error into the shared memory
+    if (!s_is_kid) {
+        if (s_shm_sem != SEM_FAILED) {
+            SemLocker sl(s_shm_sem);
+            SigBlocker sb;
+
+            // kill all the remaining child processes
+            for (vector<pid_t>::const_iterator ipid = s_running_pids.begin(); ipid != s_running_pids.end(); ++ipid) {
+                vdebug("Forcefully terminating process %d\n", *ipid);
+                kill(*ipid, SIGTERM);
+            }
+        }
+
+        // after SIGTERM is sent to all the kids let's wait till sigchld_hander() burries them all
+        while (1) {
+            SigBlocker sb;
+            check_kids_state(true);
+            if (s_running_pids.empty())
+                break;
+
+            vdebug("Waiting for %ld child processes to end\n", s_running_pids.size());
+            sigsuspend(&sb.oldsigset);
+        }
+
+        if (s_shm_sem != SEM_FAILED)
+            sem_close(s_shm_sem); // semaphore should be already unlinked, only need to close it
+
+        if (s_fifo_sem != SEM_FAILED)
+            sem_close(s_fifo_sem);
+
+        if (s_shm != (Shm *)MAP_FAILED)
+            munmap((char*)s_shm, sizeof(Shm)); // needs to be char * for some versions of Solaris
+
+        unlink(get_fifo_name().c_str());
+    }
+
+    if (s_fifo_fd != -1)
+        close(s_fifo_fd);
+
+    TGLException::set_error_handler(s_old_error_handler);
+
+    // reset alarm, otherwise it might fire later when we exit from the library
+    alarm(0);
+
+	// Rf_install old signal handlers
+	sigaction(SIGINT, &s_old_sigint_act, NULL);
+    sigaction(SIGALRM, &s_old_sigalrm_act, NULL);
+    sigaction(SIGCHLD, &s_old_sigchld_act, NULL);
+
+	// close all file descriptors opened during the transact
+	set<int> open_fds;
+	get_open_fds(open_fds);
+	for (set<int>::const_iterator ifd = open_fds.begin(); ifd != open_fds.end(); ++ifd) {
+		if (s_old_open_fds.find(*ifd) == s_old_open_fds.end())
+			close(*ifd);
+	}
+
+	umask(s_old_umask);
+
+	g_naryn = NULL;
+	if (g_db)
+		g_db->free_replaced_tracks();
+}
+
+SEXP Naryn::call(SEXP (*func)(void *), void *data)
+{
+    struct State {
+        int      ref_count;
+        unsigned protect_counter;
+        SEXP     env;
+        SEXP     times;
+    } state{s_ref_count, s_protect_counter, R_NilValue, R_NilValue};
+
+    // A nested call must not change what the expression that evaluates it sees. It binds its tracks in the
+    // environment of its own caller, but EMR_TIME is always a global variable.
+    if (is_running()) {
+        state.env = g_naryn->m_env;
+        state.times = R_getVarEx(Rf_install("EMR_TIME"), R_GlobalEnv, (Rboolean)FALSE, R_NilValue);
+    }
+    PROTECT(state.times);
+
+    auto cleanup = [](void *data, Rboolean jump) {
+        const State &state = *(State *)data;
+
+        if (state.ref_count) {
+            g_naryn->m_env = state.env;
+            if (state.times != R_NilValue)
+                Rf_defineVar(Rf_install("EMR_TIME"), state.times, R_GlobalEnv);
+        }
+
+        if (!jump || s_ref_count <= state.ref_count) // ended as it should
+            return;
+        if (s_is_kid)
+            handle_error("Unexpected error in a child process");
+
+        s_ref_count = state.ref_count;
+        s_protect_counter = state.protect_counter;
+        if (g_db)
+            g_db->release_writer_locks();
+        if (!s_ref_count) {
+            g_naryn = NULL; // its memory is no longer valid
+            end_session();
+        }
+    };
+
+    SEXP res = PROTECT(R_UnwindProtect(func, data, cleanup, &state, NULL));
+    raise_warnings();
+    UNPROTECT(2);
+    return res;
+}
+
+void Naryn::raise_warnings()
+{
+    if (s_ref_count || s_warnings.empty())
+        return;
+
+    // allocated by R: a warning that does not return would skip the destructor of a C++ object
+    size_t size = 0;
+    for (const auto &warning : s_warnings)
+        size += warning.size() + 1;
+
+    char *buf = R_alloc(size, 1);
+    char *end = buf;
+    for (const auto &warning : s_warnings) {
+        strcpy(end, warning.c_str());
+        end += warning.size() + 1;
+    }
+    s_warnings.clear();
+
+    for (; buf < end; buf += strlen(buf) + 1)
+        Rf_warningcall_immediate(R_NilValue, "%s", buf);
 }
 
 string Naryn::get_shm_sem_name()
@@ -459,6 +540,7 @@ void Naryn::handle_error(const char *msg)
 		}
 		rexit();
 	} else {
+		raise_warnings();
 		Rf_errorcall(R_NilValue, "%s", msg);
     }
 }
@@ -547,7 +629,7 @@ void Naryn::load_options()
 
 void Naryn::sigint_handler(int)
 {
-	++s_sigint_fired;
+	s_sigint_fired = 1;
 
     // Normally this condition should be always true since the kid installs the default handler for SIGINT.
     // However due to race condition the old handler might still be in use.
@@ -660,7 +742,7 @@ void verror(const char *fmt, ...)
 	char buf[1000];
 
     buf[0] = '\0';
-    if (g_naryn->debug()) {
+    if (g_naryn && g_naryn->debug()) {
         snprintf(buf, sizeof(buf), "[pid %d] ", (int)getpid());
     }
 
@@ -683,12 +765,12 @@ void vwarning(const char *fmt, ...)
 	vsnprintf(buf, sizeof(buf), fmt, ap);
 	va_end(ap);
 
-	Rf_warningcall_immediate(R_NilValue, "%s", buf);
+	Naryn::s_warnings.push_back(buf);
 }
 
 void vdebug(const char *fmt, ...)
 {
-    if (g_naryn->debug())
+    if (g_naryn && g_naryn->debug())
     {
         struct timeval tmnow;
         struct tm *tm;
@@ -984,11 +1066,10 @@ string get_bound_colname(const char *str, unsigned maxlen)
 
 void get_expression_vars(const string &expr, vector<string>& vars){
     SEXP e;
-    SEXP r_expr = Rf_mkString(expr.c_str());
+    SEXP r_expr = PROTECT(Rf_mkString(expr.c_str()));
 
     PROTECT(e = Rf_lang2(Rf_install(".emr_expr_vars"), r_expr));
-    SEXP res = R_tryEval(e, g_naryn->env(), NULL);
-    UNPROTECT(1);
+    SEXP res = PROTECT(R_tryEval(e, g_naryn->env(), NULL));
 
     uint64_t num_vars = Rf_length(res);    
     vars.reserve(num_vars);
@@ -996,4 +1077,5 @@ void get_expression_vars(const string &expr, vector<string>& vars){
     for (uint64_t i = 0; i < num_vars; ++i){        
         vars.push_back(CHAR(STRING_ELT(res, i)));
     }    
+    UNPROTECT(3);
 }

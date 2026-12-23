@@ -7,6 +7,7 @@
 #include <sys/mman.h>
 #include <unordered_map>
 #include <unordered_set>
+#include <unistd.h>
 #include <vector>
 #include <algorithm>
 
@@ -54,6 +55,8 @@ public:
         return (m_tracks.find(track) != m_tracks.end());
     }
     const EMRLogicalTrack *logical_track(const string &track);
+    // The source of an existing logical track. Raises an error if there is no such track.
+    EMRTrack *logical_track_source(const string &ltrack);
     const bool logical_track_exists(const string &track) {
         return (m_logical_tracks.find(track) != m_logical_tracks.end());
     }
@@ -73,8 +76,15 @@ public:
         return ltrack_names;
     }
 
+    // The logical tracks that are moved or removed together with the track. There are none if it hides a
+    // track of the global db, which stays their source.
     const vector<string> dependent_logical_tracks(const string &src) {
         vector<string> dependent_ltracks;
+        const TrackInfo *info = track_info(src);
+
+        if (info && info->db_id != m_rootdirs[0] && !access(track_filename(m_rootdirs[0], src).c_str(), F_OK))
+            return dependent_ltracks;
+
         dependent_ltracks.reserve(m_logical_tracks.size());
         for (auto ltrack : m_logical_tracks) {
             if((string)ltrack.second.get_source() == src) {
@@ -118,11 +128,16 @@ public:
     // If soft is set to true, unload track does not update .naryn file, used mainly for overriding mechanism
     void unload_track(const char *track_name, const bool& overridden=true, const bool& soft=false);
 
-    // Add a logical track to the database
-    void add_logical_track(const char *track_name, const char *source_name, const vector<int> &values, const bool& create_file, const bool& update);
-    void add_logical_track(const char *track_name, const char *source_name, const bool& create_file, const bool& update);
+    // Creates logical tracks. If one of them fails, the ones that precede it stay.
+    void create_logical_tracks(const vector<pair<string, EMRLogicalTrack>> &tracks);
 
-    void remove_logical_track(const char *track_name, const bool& update);
+    // Renames a logical track, with its attributes and variables
+    void move_logical_track(const string &src, const string &tgt);
+
+    // Replaces the source of logical tracks. The global db must be locked (see lock_tracks).
+    void set_logical_tracks_source(const vector<string> &tracks, const string &source);
+
+    void remove_logical_track(const char *track_name, const bool& update, bool rm_vars);
 
     // Brings the given logical tracks in the logical track list file in line with their own files: a
     // track that has one is listed, a track that does not is removed. The list is re-read under the
@@ -158,9 +173,13 @@ public:
         void release();
     };
 
-    // Keeps other sessions from creating, replacing, moving or removing tracks of the dbs and, if
-    // with_attrs, from changing their attributes. Reads the current state of what is locked.
+    // Keeps other sessions from creating, replacing, moving or removing tracks of the dbs (in the global
+    // db also logical tracks) and, if with_attrs, from changing their attributes. Reads the current state of what is locked.
     unique_ptr<WriterLocks> lock_tracks(const set<string> &db_ids, bool with_attrs);
+
+    // Raises an error if the track is patients.dob and a query is running: the query goes on with the ids it
+    // has started with, so new records would be checked against the old ids.
+    static void check_dob_change(const string &track);
 
     // Raises an error if the track may not be written to db_id. Returns true if it is going to
     // override the track of another db.
@@ -168,6 +187,12 @@ public:
 
     // Writes the track file and adds the track to the db
     void write_track(const string &track, const string &db_id, bool categorical, EMRTrackData<float> &data, bool override);
+
+    // The variables of a track are in the directory of its file: the db, or logical_tracks_dir(). They are
+    // changed together with the track, while the db is locked (see lock_tracks): otherwise the variables of
+    // another track of the same name might be moved or removed.
+    void remove_vars(const string &dir, const string &track);
+    void move_vars(const string &src_dir, const string &src_track, const string &tgt_dir, const string &tgt_track);
 
     // The attributes of the dbs must be locked (see lock_tracks)
     void remove_track_attrs(const string &db_id, const string &track);
@@ -188,6 +213,15 @@ public:
     bool is_in_subset(unsigned id) const { return m_ids_subset.empty() || m_ids_subset.find(id) != m_ids_subset.end(); }
     void clear_ids_subset(bool warn);
     int get_db_idx(const string& db_id);
+
+    // Frees the tracks that were removed from the memory during the session (see unload)
+    void free_replaced_tracks();
+
+    // Releases all the writer locks
+    void release_writer_locks() {
+        while (!m_held_lock_fds.empty())
+            release_writer_lock(m_held_lock_fds.begin()->first);
+    }
     // Records db_id as another db holding a copy of a track, keeping
     // TrackInfo::dbs ordered by db priority and free of duplicates.
     void add_db(vector<string> &dbs, const string &db_id);
@@ -251,10 +285,12 @@ protected:
     std::set<string> m_held_lock_paths;
     std::map<int, string> m_held_lock_fds;
 
-    // Raises a warning, or postpones it until the last writer lock is released: R code that handles
-    // a warning may never return here, and the lock would stay held.
-    void warn(const char *fmt, ...);
-    vector<string> m_postponed_warnings;
+    // Tracks that are no longer in m_tracks. The query that is running might still use them: they are
+    // freed when it ends.
+    vector<EMRTrack *> m_replaced_tracks;
+
+    // Removes the track of info from the memory
+    void unload(TrackInfo &info);
 
     // make sure that rootdirs are readable
     void validate_rootdirs(const vector<string> &rootdirs);

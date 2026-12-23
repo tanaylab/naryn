@@ -157,6 +157,8 @@ SEXP emr_lock_file(SEXP _filename)
     memset(&fl, 0, sizeof(fl));
     fl.l_type = F_WRLCK;
 
+    SEXP res = PROTECT(Rf_allocVector(INTSXP, 1)); // before the lock is taken: it might fail
+
     while (1) {
         // group-writable whatever the umask of the session is, as the rest of the files of the db
         mode_t old_umask = umask(07);
@@ -177,8 +179,11 @@ SEXP emr_lock_file(SEXP _filename)
         err = errno;
         sigaction(SIGINT, &old_act, NULL);
 
-        if (retv != -1)
-            return Rf_ScalarInteger(fd);
+        if (retv != -1) {
+            INTEGER(res)[0] = fd;
+            UNPROTECT(1);
+            return res;
+        }
 
         close(fd);
         if (err != EINTR)

@@ -53,13 +53,6 @@ SEXP emr_import(SEXP _track, SEXP _db_id, SEXP _categorical, SEXP _src, SEXP _ad
             }
 
             g_db->check_track_write(trackname, db_id, toverride);
-
-            string track_filename = db_id + string("/") + trackname + EMRDb::TRACK_FILE_EXT;
-
-            // A stray file with no track registered for it: still refuse to clobber it silently,
-            // but override is an explicit "rewrite this track", so let it through.
-            if (!toverride && access(track_filename.c_str(), F_OK) != -1)
-                verror("File %s already exists", track_filename.c_str());
         }
 
         if (Rf_isString(_src)) {

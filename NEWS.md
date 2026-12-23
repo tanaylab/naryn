@@ -21,6 +21,32 @@
 * `emr_track.rm`, `emr_track.mv` and `emr_track.logical.rm` remove the attributes of the old name, so a new track of that name does not get them. Attributes that were left by older versions are removed by `emr_db.reload`.
 * `emr_track.mv` of a logical track keeps its variables, fails if there is a track of the new name (the logical track was removed), and accepts a `space` with upper case letters.
 * Fixed the error message of `emr_track.mv` when the file of the track cannot be moved.
+* A track that cannot be written completely, for example because the disk is full, no longer replaces the existing track. **All the records of the track were lost.**
+* `emr_track.mv` to a db on another file system copies the whole track, and removes the original only then. **Tracks of more than 2 GB were cut, and the original was deleted.**
+* A truncated file of a logical track is refused with a warning. The missing values were taken as 0.
+* `emr_track.attr.set` and `emr_track.attr.rm` fail if another session removes or moves the track in the meantime. The attribute could be written for a track that is no longer there. With several dbs nothing is changed if one of the tracks is missing.
+* A warning that is turned into an error, by `options(warn = 2)` or by `tryCatch(warning = )`, no longer leaves the session in a broken state, in which later calls could crash. **Warnings are now raised when the call ends**, also the one about a beat iterator without a filter.
+* A query uses the tracks as they were when it started, also when its expressions call functions of `naryn` and the tracks are replaced in the meantime. It could crash or mix old and new records.
+* `emr_db.connect` and `emr_db.unload` in an expression of a query are an error. They crashed the session.
+* `naryn` requires R 3.5.0 or later.
+* Waiting for another session that writes to the db can be interrupted.
+* Only one of several sessions that create a logical track of the same name succeeds. **The track of the first one was overwritten by the others.**
+* `emr_track.import` and `emr_track.create` refuse the name of a logical track in every db, **also with `override = TRUE`**. With such a pair some functions used the logical track and others the physical one, so they returned different patients. In a db that has such a pair already, `emr_track.rm` and `emr_track.mv` apply to the logical track: rename it to be able to use both.
+* `emr_track.mv` of a logical track that fails leaves the track as it was. **The logical track was deleted**, for example if the new name was not valid.
+* `emr_track.mv` refuses to move a track that is the source of logical tracks out of the global db. **The logical tracks were deleted.** It also refuses to overwrite a track that is hidden by the track of another db.
+* `emr_track.rm` removes the logical tracks that depend on the track together with it, and fails if another session has created one in the meantime.
+* Using a logical track whose source does not exist is an error. It crashed the session.
+* `emr_db.subset` refuses a `fraction` that is `NaN` or `NA`. It crashed the session.
+* Logical tracks can be created in a db that version 2.7.5 created, without calling `emr_db.reload` first.
+* A new track, or a track that is moved to a new name, does not get the variables that an earlier track of this name left behind. Overwriting a track and adding to it keep its variables, as before.
+* `emr_track.ls` and `emr_track.exists` accept a `db_id` that ends with a slash or is a relative path. They found no tracks.
+* After `emr_db.connect` or `emr_db.reload` fails in an expression of a query, the session stays connected as it was.
+* `emr_track.mv` and `emr_track.rm` move and remove the variables of a track together with it. **Variables were lost** when another session created a track of the old name at that moment, or when they could not be copied to a db on another file system: the track is not moved then.
+* `emr_track.rm` and `emr_track.mv` of a track that hides one of the global db keep the logical tracks whose source is the one of the global db. **The logical tracks were deleted**, and such a track could not be renamed.
+* `emr_track.create` without `override` refuses to overwrite the file of a track that is not in the list of the tracks of the db, as `emr_track.import` does.
+* `emr_track.logical.create` with values fails if another session has just replaced the source with a track that is not categorical.
+* A function in an expression that itself queries the db no longer spoils the values of the tracks and of `EMR_TIME` in this expression (**the result was wrong**, for example with `f(x) + x`, when `f` extracts `x` too). The expressions of the inner query find the variables of the function that calls it, and not the ones of the outer query.
+* In an expression of a query `patients.dob` cannot be changed. The records that were added after it in the same expression were checked against the old ids.
 * All the sessions that write to a db should use this version: an older one can still overwrite the changes of others.
 * Fixed the `stddev` function of virtual tracks. **Its results change for any window with more than two values.** They were too large, the more so the larger the mean of the values: 336.5 instead of 19.6 for 10 values around 1000, and 9.45 instead of 9.44 for 10 values around 5.
 * Fixed `emr_track.percentile` for integer values: it returned `NaN`.

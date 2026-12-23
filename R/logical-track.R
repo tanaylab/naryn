@@ -11,10 +11,6 @@
     paste0(.emr_track.logical.dir(), "/.", track, ".var")
 }
 
-.emr_track.logical.pyvar.dir <- function(track) {
-    paste0(.emr_track.logical.dir(), "/.", track, ".pyvar")
-}
-
 #' Creates a logical track
 #'
 #' Creates a logical track
@@ -63,12 +59,6 @@ emr_track.logical.create <- function(track, src, values = NULL) {
         if (length(track) != length(values)) {
             stop("Number of tracks is not equal to the number of entries in the values list", call. = FALSE)
         }
-        for (v in values) {
-            check_logical_track_values(v)
-        }
-        change_logical_tracks(track, purrr::pwalk(list(track, src, values), function(tr, sr, v) {
-            .emr_call("emr_create_logical", tr, sr, v, FALSE, .emr_env(), silent = TRUE)
-        }))
     } else {
         if (is.list(values)) {
             if (length(values) != 1) {
@@ -76,9 +66,12 @@ emr_track.logical.create <- function(track, src, values = NULL) {
             }
             values <- unlist(values)
         }
-        check_logical_track_values(values)
-        .emr_call("emr_create_logical", track, src, values, TRUE, .emr_env(), silent = TRUE)
+        values <- list(values)
     }
+    for (v in values) {
+        check_logical_track_values(v)
+    }
+    .emr_call("emr_create_logical", track, src, values, .emr_env(), silent = TRUE)
 }
 
 # The values are stored as integers. No values at all would make the logical track an alias of its source
@@ -97,7 +90,7 @@ check_logical_track_values <- function(values) {
     }
 }
 
-# Evaluates `change`, which creates or removes the files of several logical tracks, and then updates
+# Evaluates `change`, which removes the files of several logical tracks, and then updates
 # the list of logical tracks. If `change` fails midway, the list is updated with what it did do.
 change_logical_tracks <- function(track, change) {
     update <- function() .emr_call("update_logical_tracks_file", track, .emr_env(), silent = TRUE)
@@ -129,31 +122,7 @@ remove_logical_track <- function(track, force, rm_vars, update) {
     }
 
     if (answer == "Y" || answer == "YES") {
-        dirname1 <- .emr_track.logical.var.dir(track)
-        dirname2 <- .emr_track.logical.pyvar.dir(track)
-        .emr_call("emr_remove_logical", track, update, .emr_env(), silent = TRUE)
-
-        if (rm_vars && file.exists(dirname1)) {
-            unlink(dirname1, recursive = TRUE)
-        }
-
-        if (rm_vars && file.exists(dirname2)) {
-            unlink(dirname2, recursive = TRUE)
-        }
-    }
-}
-
-# Replaces a logical track by one with the same values and attributes, but another name or source. Its
-# variables stay where they are.
-recreate_logical_track <- function(track, new_track, new_source) {
-    force(new_source)
-    values <- emr_track.logical.info(track)$values
-    attrs <- emr_track.attr.export(track)
-    emr_track.logical.rm(track, force = TRUE, rm_vars = FALSE)
-    # not emr_track.logical.create, which refuses the NA values that older versions stored
-    .emr_call("emr_create_logical", new_track, new_source, values, TRUE, .emr_env(), silent = TRUE)
-    if (nrow(attrs) > 0) {
-        emr_track.attr.set(rep(new_track, nrow(attrs)), attrs$attr, attrs$value)
+        invisible(.emr_call("emr_remove_logical", track, update, rm_vars, .emr_env(), silent = TRUE))
     }
 }
 
