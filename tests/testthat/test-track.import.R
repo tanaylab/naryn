@@ -255,3 +255,20 @@ test_that("ids, times and references out of range are refused", {
     emr_track.addto("temp_track", data.frame(id = id, time = c(0, 16777214), ref = c(-1, 254), value = 3))
     expect_equal(emr_track.info("temp_track")$num.vals, 3)
 })
+
+test_that("an invalid last line is refused also without a new line at its end", {
+    fn <- tempfile()
+    withr::defer(if (emr_track.exists("temp_track")) emr_track.rm("temp_track", force = TRUE))
+    id <- emr_track.ids("track1")$id[1:2]
+    first <- paste(id[1], 10, -1, 5)
+    for (last in paste(id[2], c("11 -1", "11", "", "11 -1 6 7"))) {
+        cat(first, "\n", last, sep = "", file = fn)
+        expect_error(emr_track.import("temp_track", "global", categorical = FALSE, src = fn), "line 2: file has invalid format")
+        expect_false(emr_track.exists("temp_track"))
+    }
+    for (last in c("", "\n", "  ", "# comment", paste(id[2], 11, -1, 6))) {
+        cat(first, "\n", last, sep = "", file = fn)
+        emr_track.import("temp_track", "global", categorical = FALSE, src = fn, override = TRUE)
+        expect_equal(emr_track.info("temp_track")$num.vals, 1 + startsWith(last, paste0(id[2], " ")))
+    }
+})

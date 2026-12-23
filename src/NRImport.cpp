@@ -85,7 +85,7 @@ SEXP emr_import(SEXP _track, SEXP _db_id, SEXP _categorical, SEXP _src, SEXP _ad
                 lineno += split_line_by_space_chars(bfile, fields, NRPoint::NUM_PVAL_COLS);
 
                 if (fields.size() != NRPoint::NUM_PVAL_COLS) {
-                    if (bfile.eof())
+                    if (bfile.eof() && fields.empty())
                         break;
 
                     if (bfile.error())
