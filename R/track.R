@@ -272,6 +272,8 @@ emr_track.exists <- function(track, db_id = NULL) {
     }
     .emr_checkroot()
 
+    db_id <- normalize_db_id(db_id)
+
     if (length(track) == 1) {
         track_exists <- single_track_exists(track, db_id)
     } else {
@@ -279,6 +281,13 @@ emr_track.exists <- function(track, db_id = NULL) {
     }
 
     return(track_exists)
+}
+
+# The dbs are known by their absolute paths, see emr_db.connect
+normalize_db_id <- function(db_id) {
+    if (!is.null(db_id)) {
+        normalizePath(db_id, mustWork = FALSE)
+    }
 }
 
 single_track_exists <- function(track, db_id = NULL) {
@@ -581,6 +590,7 @@ emr_track.current_db <- function(track, dataframe = FALSE) {
 #' @export emr_track.ls
 emr_track.ls <- function(..., db_id = NULL, ignore.case = FALSE, perl = FALSE, fixed = FALSE, useBytes = FALSE) {
     .emr_checkroot()
+    db_id <- normalize_db_id(db_id)
     if (!is.null(db_id)) {
         if (db_id == .naryn$EMR_GROOT) {
             return(emr_track.global.ls(..., ignore.case = ignore.case, perl = perl, fixed = fixed, useBytes = useBytes))

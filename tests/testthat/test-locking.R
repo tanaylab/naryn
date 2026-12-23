@@ -982,6 +982,20 @@ test_that("a new track has no variables, and a track that is changed keeps them"
     expect_equal(emr_track.var.ls("l"), "x")
 })
 
+test_that("the path of a db may end with a slash", {
+    dbs <- fresh_db_pair("lock_db_slash")
+    import_track("t1")
+    for (i in 1:2) {
+        slash <- paste0(dbs[i], "/")
+        expect_gt(length(emr_track.ls(db_id = dbs[i])), 0)
+        expect_equal(emr_track.ls(db_id = slash), emr_track.ls(db_id = dbs[i]))
+        for (tracks in list("t1", "tb", c("t1", "tb"))) {
+            expect_equal(emr_track.exists(tracks, slash), emr_track.exists(tracks, dbs[i]))
+        }
+    }
+    expect_false(expect_no_warning(emr_track.exists("t1", "no such db")))
+})
+
 test_that("a logical track is created in a db of an older version that has no directory for them", {
     db <- fresh_db("lock_db_no_logical_dir")
     unlink(file.path(db, "logical"), recursive = TRUE)
