@@ -557,8 +557,25 @@ void NRTrackExprScanner::create_expr_iterator(IteratorWithFilter *itr, SEXP rite
     } else if (Rf_isNull(riterator)) {
         string track_name, var_name;
         EMRTrack *track = NULL;
+        set<int> iterator_vals; // values of the logical track that the iterator goes by, empty = all the records
 
         for (unsigned ivar = 0; ivar < vars.get_num_track_vars(); ++ivar) {
+            // if the virtual track is a logical track, or the vtrack source is a logical track, and
+            // the logical track has values (filtering a physical track) - we need to add those values as a filter
+            string logical_track_name = vars.get_logical_track_source(ivar); // test if vtrack source is a logical track
+            set<int> vals;
+
+            var_name = vars.get_var_name(ivar);
+            if (g_db->logical_track(var_name)) // vtrack is a logical track
+                logical_track_name = var_name;
+
+            if (!logical_track_name.empty()) {
+                const EMRLogicalTrack *logical_track = g_db->logical_track(logical_track_name);
+                if (!logical_track)
+                    verror("Logical track %s does not exist", logical_track_name.c_str());
+                vals.insert(logical_track->values.begin(), logical_track->values.end());
+            }
+
 			if (track_name.empty()) {
                 track_name = vars.get_track_name(ivar);                
 
@@ -570,31 +587,20 @@ void NRTrackExprScanner::create_expr_iterator(IteratorWithFilter *itr, SEXP rite
                     track = vars.get_track(ivar);
 
 
-                // if the virtual track is a logical track, or the vtrack source is a logical track, and 
-                // the logical track has values (filtering a physical track) - we need to add those values as a filter
-                string logical_track_name = vars.get_logical_track_source(ivar); // test if vtrack source is a logical track 
-
-                var_name = vars.get_var_name(ivar);                
-                if (g_db->logical_track(var_name)){ // vtrack is a logical track 
-                    logical_track_name = var_name;
-                }
-
-                if (!logical_track_name.empty()){  // add a logical track filter
-                    const EMRLogicalTrack *logical_track =
-                        g_db->logical_track(logical_track_name);  
-                    if (logical_track->has_values()){
-                        SEXP ltrack_name;
-                        rprotect(ltrack_name = RSaneAllocVector(STRSXP, 1));
-                        SET_STRING_ELT(ltrack_name, 0, Rf_mkChar(logical_track_name.c_str()));
-                        filter = create_logical_track_filter(ltrack_name, filter);                        
-                    }                    
+                iterator_vals = vals;
+                if (!vals.empty()) {  // add a logical track filter
+                    SEXP ltrack_name;
+                    rprotect(ltrack_name = RSaneAllocVector(STRSXP, 1));
+                    SET_STRING_ELT(ltrack_name, 0, Rf_mkChar(logical_track_name.c_str()));
+                    filter = create_logical_track_filter(ltrack_name, filter);
                 }
             } else if (track_name != vars.get_track_name(ivar)) {
                 if (m_track_exprs.size() == 1)
                     verror("Unable to implicitly set iterator policy: track expression contains several different data sources");
                 else
                     verror("Unable to implicitly set iterator policy: track expressions contain several different data sources");
-            }
+            } else if (vals != iterator_vals)
+                verror("Unable to implicitly set iterator policy: tracks which select different records of %s are used together. Please specify an iterator", track_name.c_str());
         }
 
         if (track_name.empty()) {

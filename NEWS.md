@@ -65,6 +65,7 @@
 * A `filter` which is not a string with an expression is refused by all the queries. An empty one crashed the session.
 * `emr_filter.create` refuses `val` which is not numeric also on logical tracks.
 * Fixed filters on virtual tracks with a long `filter`.
+* **Tracks which select different records of the same physical track cannot be used together without an iterator**, such as two logical tracks with different values, or a logical track with values and its source, also through virtual tracks. Such calls are now an error. Before, the records of the first track were used and the records of the others were missing.
 
 # naryn 2.7.5
 

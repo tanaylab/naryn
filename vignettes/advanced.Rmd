@@ -339,7 +339,7 @@ emr_extract("dense_track", iterator = iter, stime = 1, etime = 3)
 
 #### Implicit Iterator
 
-The iterator is set implicitly if its value remains `NULL` (which is the default). In that case the track expression is analyzed and searched for track names. If all the track variables or virtual track variables point to the same track, this track is used as a source for a track iterator. If more then one track appears in the track expression, an error message is printed out notifying ambiguity.
+The iterator is set implicitly if its value remains `NULL` (which is the default). In that case the track expression is analyzed and searched for track names. If all the track variables or virtual track variables point to the same track, this track is used as a source for a track iterator. If more then one track appears in the track expression, an error message is printed out notifying ambiguity. The same error is given when logical tracks which select different records of one physical track are used together, or such a logical track together with the physical track.
 
 #### Revealing Current Iterator Time
 
