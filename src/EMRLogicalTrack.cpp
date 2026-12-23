@@ -67,14 +67,13 @@ bool EMRLogicalTrack::unserialize(const char* filename, EMRLogicalTrack &ltrack)
                 if (bf.read(&num_vals, sizeof(num_vals)) !=
                     sizeof(num_vals))
                     break;
-                if (num_vals > 0) {
-                    values.clear();
-                    values.resize(num_vals);
-                    bf.read(values.data(), sizeof(int) * num_vals);
-                    ltrack = EMRLogicalTrack(source, values);
-                } else {
-                    ltrack = EMRLogicalTrack(source);
-                }
+                // the values are all that is left in the file: it is neither truncated nor corrupted
+                if (num_vals * sizeof(int) != (uint64_t)(bf.file_size() - bf.tell()))
+                    break;
+                values.resize(num_vals);
+                if (num_vals && bf.read(values.data(), sizeof(int) * num_vals) != sizeof(int) * num_vals)
+                    break;
+                ltrack = EMRLogicalTrack(source, values);
                 break;
             }
         }

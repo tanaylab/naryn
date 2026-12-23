@@ -592,3 +592,32 @@ test_that("a track is moved to another file system", {
     emr_db.connect(db1)
 })
 
+test_that("a truncated file of a logical track is refused", {
+    db <- fresh_db("lock_db_logical_truncated")
+    import_track("src", 0:5)
+    emr_track.logical.create(c("l", "m"), c("src", "src"), list(c(5, 3), NULL))
+    file <- file.path(db, "logical", "l.ltrack")
+    list_file <- file.path(db, ".logical_tracks")
+    content <- readBin(file, "raw", 100)
+    huge_count <- content
+    huge_count[5:8] <- as.raw(c(255, 255, 255, 127))
+    for (bad in list(content[1:12], content[1:10], content[1:6], content[1:2], huge_count)) {
+        writeBin(bad, file)
+        emr_db.unload()
+        unlink(list_file)
+        expect_warning(emr_db.connect(db), "Invalid format of file .*l.ltrack")
+        expect_equal(emr_track.logical.ls(), "m")
+    }
+    writeBin(content, file)
+    emr_db.reload()
+    expect_equal(sort(emr_track.logical.info("l")$values), c(3, 5))
+
+    # the same in the list
+    list_content <- readBin(list_file, "raw", 1000)
+    pos <- which(list_content == as.raw(2) & c(list_content[-1], as.raw(1)) == as.raw(0))[1]
+    list_content[pos + 3] <- as.raw(127)
+    writeBin(list_content, list_file)
+    emr_db.unload()
+    expect_warning(emr_db.connect(db), "Invalid format of file .*logical_tracks")
+    expect_setequal(emr_track.logical.ls(), c("l", "m"))
+})

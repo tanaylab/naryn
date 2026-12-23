@@ -469,21 +469,13 @@ void EMRDb::load_logical_tracks(bool force) {
                 {
                     source = buf;
                     if (bf.read(&num_vals, sizeof(num_vals)) !=
-                        sizeof(num_vals))
+                        sizeof(num_vals) ||
+                        num_vals * sizeof(int) > (uint64_t)(bf.file_size() - bf.tell()))
                         break;
-                    if (num_vals > 0)
-                    {
-                        values.clear();
-                        values.resize(num_vals);
-                        if (bf.read(values.data(), sizeof(int) * num_vals) != sizeof(int) * num_vals)
-                            break;
-                        add_logical_track(track.c_str(), source.c_str(), values,
-                                          false, false);
-                    }
-                    else
-                    {
-                        add_logical_track(track.c_str(), source.c_str(), false, false);
-                    }
+                    values.resize(num_vals);
+                    if (num_vals && bf.read(values.data(), sizeof(int) * num_vals) != sizeof(int) * num_vals)
+                        break;
+                    m_logical_tracks.emplace(track, EMRLogicalTrack(source.c_str(), values));
                     token = TRACK;
                 }
                 buf.clear();
