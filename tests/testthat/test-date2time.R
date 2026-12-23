@@ -336,3 +336,11 @@ test_that("conversions to time refuse what is not a date", {
     expect_error(emr_posix2time("2016-03-25"), "'posix' must be dates")
     expect_equal(suppressWarnings(emr_char2time(NULL)), numeric(0))
 })
+
+test_that("emr_char2time does not lose the hour of any string", {
+    seven <- emr_date2time(2, 9, 2016, 7)
+    expect_equal(emr_char2time(c("2016-09-02T07:00:00", "2016-09-02T07:00", "2016-09-02 07", "2016/09/02 7")), rep(seven, 4))
+    expect_equal(emr_char2time(c("2016-09-02 07:00:00", "2016-09-02 ", "2016/9/2")), c(seven, seven - 7, seven - 7))
+    expect_error(emr_char2time("2016-09-02 junk"), "standard unambiguous format")
+    expect_error(emr_char2time("2016-09-02 25"), "standard unambiguous format")
+})
