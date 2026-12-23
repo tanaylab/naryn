@@ -914,25 +914,17 @@ int EMRDb::acquire_writer_lock(const string &base_filename) {
     memset(&fl, 0, sizeof(fl));
     fl.l_type = F_WRLCK; // Exclusive Write Lock
 
-    int retv = fcntl(fd, F_SETLK, &fl);
-    int err = errno;
-
-    if (retv == -1 && (err == EACCES || err == EAGAIN || err == EINTR)) {
-        // Blocking wait for lock, that Ctrl-C ends: the handler of SIGINT is installed with SA_RESTART
-        struct sigaction old_act, new_act;
-        sigaction(SIGINT, NULL, &old_act);
-        new_act = old_act;
-        new_act.sa_flags &= ~SA_RESTART;
-        sigaction(SIGINT, &new_act, NULL);
-
-        // Ctrl-C may have come before the wait
-        err = EINTR;
-        while (retv == -1 && err == EINTR && !Naryn::is_interrupted()) {
-            retv = fcntl(fd, F_SETLKW, &fl);
-            err = errno;
-        }
-
-        sigaction(SIGINT, &old_act, NULL);
+    // Repeated attempts, and not F_SETLKW: it would miss a Ctrl-C that comes just before it, and NFS might
+    // grant it long after the lock is released.
+    int retv;
+    int err;
+    int attempt = 0;
+    while (1) {
+        retv = fcntl(fd, F_SETLK, &fl);
+        err = errno;
+        if (retv != -1 || (err != EACCES && err != EAGAIN && err != EINTR) || Naryn::is_interrupted())
+            break;
+        FileUtils::wait_for_lock(attempt++);
     }
 
     if (retv == -1) {

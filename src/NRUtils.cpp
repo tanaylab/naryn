@@ -1,10 +1,10 @@
 #include <fcntl.h>
 #include <limits.h>
-#include <signal.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "FileUtils.h"
 #include "naryn.h"
 #include "NRPoint.h"
 
@@ -159,7 +159,7 @@ SEXP emr_lock_file(SEXP _filename)
 
     SEXP res = PROTECT(Rf_allocVector(INTSXP, 1)); // before the lock is taken: it might fail
 
-    while (1) {
+    for (int attempt = 0;; ++attempt) {
         // group-writable whatever the umask of the session is, as the rest of the files of the db
         mode_t old_umask = umask(07);
         int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0666);
@@ -169,25 +169,17 @@ SEXP emr_lock_file(SEXP _filename)
         if (fd == -1)
             Rf_error("Failed to open lock file %s: %s", path, strerror(err));
 
-        // the SIGINT handler of R without SA_RESTART, for Ctrl-C to end the wait
-        struct sigaction old_act, new_act;
-        sigaction(SIGINT, NULL, &old_act);
-        new_act = old_act;
-        new_act.sa_flags &= ~SA_RESTART;
-        sigaction(SIGINT, &new_act, NULL);
-        int retv = fcntl(fd, F_SETLKW, &fl);
-        err = errno;
-        sigaction(SIGINT, &old_act, NULL);
-
-        if (retv != -1) {
+        if (fcntl(fd, F_SETLK, &fl) != -1) {
             INTEGER(res)[0] = fd;
             UNPROTECT(1);
             return res;
         }
 
-        close(fd);
-        if (err != EINTR)
+        err = errno;
+        close(fd); // an interrupt does not return here
+        if (err != EACCES && err != EAGAIN && err != EINTR)
             Rf_error("Failed to lock %s: %s", path, strerror(err));
+        FileUtils::wait_for_lock(attempt);
         R_CheckUserInterrupt();
     }
 }

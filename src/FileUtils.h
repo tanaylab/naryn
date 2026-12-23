@@ -21,6 +21,10 @@ namespace FileUtils {
     // Throws TGLException on error, TGLException::code contains errno.
     void move_dir(const char *src, const char *tgt);
 
+    // Sleeps before the next attempt to take a lock that another process holds: 2 ms at first, at most 200 ms.
+    // A signal ends the sleep.
+    void wait_for_lock(int attempt);
+
     // Replaces tgt in a single step: calls writer() with a staging path in tgt's own directory,
     // then renames that file into place. A concurrent reader therefore sees either the complete
     // previous file or the complete new one, never a partial or absent one.

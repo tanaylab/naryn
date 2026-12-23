@@ -29,7 +29,7 @@
 * A query uses the tracks as they were when it started, also when its expressions call functions of `naryn` and the tracks are replaced in the meantime. It could crash or mix old and new records.
 * `emr_db.connect` and `emr_db.unload` in an expression of a query are an error. They crashed the session.
 * `naryn` requires R 3.5.0 or later.
-* Waiting for another session that writes to the db can be interrupted.
+* Waiting for another session that writes to the db can be interrupted, and on NFS it ends within a fraction of a second after the other session has finished. It could take up to a minute.
 * Only one of several sessions that create a logical track of the same name succeeds. **The track of the first one was overwritten by the others.**
 * `emr_track.import` and `emr_track.create` refuse the name of a logical track in every db, **also with `override = TRUE`**. With such a pair some functions used the logical track and others the physical one, so they returned different patients. In a db that has such a pair already, `emr_track.rm` and `emr_track.mv` apply to the logical track: rename it to be able to use both.
 * `emr_track.mv` of a logical track that fails leaves the track as it was. **The logical track was deleted**, for example if the new name was not valid.
