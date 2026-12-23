@@ -450,7 +450,7 @@ emr_track.info <- function(track) {
 
     if (is.character(track) && emr_track.logical.exists(track)) {
         ltrack <- emr_track.logical.info(track)
-        res <- .emr_call("emr_logical_track_user_info", track, ltrack$source, NULL, NULL, track, TRUE, NULL, c(.naryn$EMR_ROOTS), .emr_env())
+        res <- .emr_call("emr_logical_track_user_info", track, ltrack$source, c(.naryn$EMR_ROOTS), .emr_env())
     } else {
         res <- .emr_call("emr_track_info", track, .emr_env())
     }

@@ -2017,16 +2017,16 @@ test_that("an error in emr_track.info of a logical track keeps the db", {
         library(naryn)
         emr_call <- getFromNamespace(".emr_call", "naryn")
         emr_db.connect(db)
-        failed <- function(dir, filter = NULL) {
+        failed <- function(source, dir) {
             tryCatch(
-                emr_call("emr_logical_track_user_info", "l1", "ph1", NULL, NULL, "ph1", TRUE, filter, dir, getFromNamespace(".emr_env", "naryn")()),
+                emr_call("emr_logical_track_user_info", "l1", source, dir, getFromNamespace(".emr_env", "naryn")()),
                 error = conditionMessage
             )
         }
-        list(failed("/no/such/dir"), failed(db, quote(no_such_filter)), emr_track.info("l1")$num.vals)
+        list(failed("ph1", "/no/such/dir"), failed("no_such_track", db), emr_track.info("l1")$num.vals)
     }, list(db, .libPaths()))
     expect_match(res[[1]], "/no/such/dir")
-    expect_match(res[[2]], "no_such_filter")
+    expect_match(res[[2]], "no_such_track")
     expect_equal(res[[3]], info$num.vals)
 })
 
@@ -2192,4 +2192,15 @@ test_that("a logical track with keepref has only its own records, also when refe
     expect_equal(emr_extract("dx_ref_12", keepref = TRUE, names = "v")[, 1:3], own, ignore_attr = TRUE)
     expect_equal(emr_extract("dx_ref", iterator = "dx_ref_12", keepref = TRUE, names = "v", filter = "dx_ref")[, 1:3], own, ignore_attr = TRUE)
     expect_equal(emr_track.info("dx_ref_12")$num.vals, 3)
+})
+
+test_that("emr_track.info of a logical track uses the own values of the records", {
+    emr_track.import("t_ref", space = "global", categorical = TRUE, src = data.frame(id = 1, time = 5, ref = c(-1, 1), value = c(2, 4)))
+    withr::defer(emr_track.rm("t_ref", force = TRUE))
+    emr_track.logical.create("t_ref_2", "t_ref", 2)
+    emr_track.logical.create("t_ref_all", "t_ref")
+
+    cols <- c("num.vals", "num.unique.vals", "min.val", "max.val")
+    expect_equal(unlist(emr_track.info("t_ref_2")[cols], use.names = FALSE), c(1, 1, 2, 2))
+    expect_equal(emr_track.info("t_ref_all")[cols], emr_track.info("t_ref")[cols])
 })

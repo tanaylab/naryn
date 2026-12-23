@@ -44,8 +44,7 @@ extern SEXP emr_expr_logical_tracks(SEXP, SEXP);
 extern SEXP emr_expr_physical_tracks(SEXP, SEXP);
 extern SEXP emr_expr_virtual_tracks(SEXP, SEXP);
 extern SEXP emr_ltrack_dependencies(SEXP, SEXP);
-extern SEXP emr_logical_track_user_info(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP,
-                                        SEXP, SEXP, SEXP);
+extern SEXP emr_logical_track_user_info(SEXP, SEXP, SEXP, SEXP);
 extern SEXP C_emr_quantiles(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern SEXP C_emr_screen(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern SEXP C_emr_summary(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -125,7 +124,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"emr_expr_physical_tracks", ENTRY(emr_expr_physical_tracks), 2},
     {"emr_expr_virtual_tracks", ENTRY(emr_expr_virtual_tracks), 2},
     {"emr_ltrack_dependencies", ENTRY(emr_ltrack_dependencies), 2},
-    {"emr_logical_track_user_info", ENTRY(emr_logical_track_user_info), 9},
+    {"emr_logical_track_user_info", ENTRY(emr_logical_track_user_info), 4},
     {"C_emr_quantiles", ENTRY(C_emr_quantiles), 8},
     {"C_emr_screen", ENTRY(C_emr_screen), 8},
     {"C_emr_summary", ENTRY(C_emr_summary), 7},    

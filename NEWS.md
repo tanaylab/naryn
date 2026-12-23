@@ -114,6 +114,7 @@
 * `emr_filter.create` accepts `expiration` when none of the requested values is in the logical track. The filter selects nothing.
 * Fixed filters on a virtual track whose own `filter` includes a negated filter with `keepref`: points with several references were lost.
 * `emr_posix2time` and `emr_char2time` have a clear error for numbers and other values that are not dates.
+* `min.val`, `max.val` and `num.unique.vals` of `emr_track.info` on a logical track use the values of its own records. They could be -1 when a record with reference -1 had another record at the same time.
 
 # naryn 2.7.5
 

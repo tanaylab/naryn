@@ -2,8 +2,10 @@
 #include <memory>
 
 #include "naryn.h"
-#include "NRTrackExpressionScanner.h"
+#include "EMRDb.h"
+#include "EMRLogicalTrack.h"
 #include "EMRPoint.h"
+#include "EMRTrack.h"
 
 #ifndef R_NO_REMAP
 #  define R_NO_REMAP
@@ -68,7 +70,7 @@ private:
 
 extern "C" {
 
-SEXP emr_logical_track_user_info(SEXP _track, SEXP _expr, SEXP _stime, SEXP _etime, SEXP _iterator_policy, SEXP _keepref, SEXP _filter, SEXP _dbdirs, SEXP _envir)
+SEXP emr_logical_track_user_info(SEXP _track, SEXP _source, SEXP _dbdirs, SEXP _envir)
 
 {
 	try {
@@ -92,20 +94,27 @@ SEXP emr_logical_track_user_info(SEXP _track, SEXP _expr, SEXP _stime, SEXP _eti
 
         const char *logical_trackname = CHAR(STRING_ELT(_track, 0));
         string path = g_db->logical_track_filename(string(logical_trackname));
+        const EMRLogicalTrack *logical_track = g_db->logical_track(logical_trackname);
+        if (!logical_track)
+            verror("Logical track %s does not exist", logical_trackname);
+        const unordered_set<double> vals(logical_track->values.begin(), logical_track->values.end());
         CleanDb clean_db(dbdirs, load_on_demand);
 
         LogicalTrackInfo summary;
-        NRTrackExprScanner scanner;
-        const char *trackname = CHAR(STRING_ELT(_expr, 0));
+        const char *trackname = CHAR(STRING_ELT(_source, 0));
         EMRTrack *track = g_db->track(trackname);
+        if (!track)
+            verror("Source track %s of logical track %s does not exist", trackname, logical_trackname);
 
-        for (scanner.begin(_expr, NRTrackExprScanner::REAL_T, _stime, _etime,
-                           _iterator_policy, _keepref, _filter);
-             !scanner.isend(); scanner.next()) {
-            summary.update_id_time_info(scanner.point());
-            summary.update_val_info(scanner.real());
+        // Not a scan of a track expression: at a record without a reference its value is that of all the
+        // records of the hour.
+        EMRTrack::Iterator itr(track, 0, (unsigned)-1, unordered_set<double>(vals));
+        for (itr.begin(); !itr.isend(); itr.next()) {
+            check_interrupt();
+            summary.update_id_time_info(itr.point());
+            summary.update_val_info(itr.val());
         }
-            
+
 		SEXP answer;
         SEXP names, rtype, rdata_type, rcategorical, rnum_vals, rmin_id, rmax_id, rmin_time, rmax_time,  rmin_val, rmax_val, rnum_unique_vals, rpath;
 
