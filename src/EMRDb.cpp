@@ -914,20 +914,26 @@ int EMRDb::acquire_writer_lock(const string &base_filename) {
     memset(&fl, 0, sizeof(fl));
     fl.l_type = F_WRLCK; // Exclusive Write Lock
 
-    // Blocking wait for lock, that Ctrl-C ends: the handler of SIGINT is installed with SA_RESTART
-    struct sigaction old_act, new_act;
-    sigaction(SIGINT, NULL, &old_act);
-    new_act = old_act;
-    new_act.sa_flags &= ~SA_RESTART;
-    sigaction(SIGINT, &new_act, NULL);
-
-    int retv;
-    do
-        retv = fcntl(fd, F_SETLKW, &fl);
-    while (retv == -1 && errno == EINTR && !Naryn::is_interrupted());
-
+    int retv = fcntl(fd, F_SETLK, &fl);
     int err = errno;
-    sigaction(SIGINT, &old_act, NULL);
+
+    if (retv == -1 && (err == EACCES || err == EAGAIN || err == EINTR)) {
+        // Blocking wait for lock, that Ctrl-C ends: the handler of SIGINT is installed with SA_RESTART
+        struct sigaction old_act, new_act;
+        sigaction(SIGINT, NULL, &old_act);
+        new_act = old_act;
+        new_act.sa_flags &= ~SA_RESTART;
+        sigaction(SIGINT, &new_act, NULL);
+
+        // Ctrl-C may have come before the wait
+        err = EINTR;
+        while (retv == -1 && err == EINTR && !Naryn::is_interrupted()) {
+            retv = fcntl(fd, F_SETLKW, &fl);
+            err = errno;
+        }
+
+        sigaction(SIGINT, &old_act, NULL);
+    }
 
     if (retv == -1) {
         close(fd);

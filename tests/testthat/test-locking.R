@@ -1289,3 +1289,17 @@ test_that("patients.dob is not changed inside a query", {
     import_track("t", 1:4)
     expect_equal(emr_extract("t", iterator = "t")$id, 1:4)
 })
+
+test_that("a wait for a lock does not begin after Ctrl-C", {
+    skip_on_cran()
+    db <- fresh_db("lock_db_early_interrupt")
+    f <- function(x) {
+        tools::pskill(Sys.getpid(), tools::SIGINT)
+        emr_track.attr.set("tb", "a", "v")
+        x
+    }
+    lock <- lock_file(file.path(db, ".attrs"))
+    withr::defer(unlock_file(lock))
+    job <- parallel::mcparallel(tryCatch(emr_extract("f(ta)", iterator = "ta"), error = conditionMessage))
+    expect_match(suppressWarnings(collect_process(job, 10)), "interrupted")
+})

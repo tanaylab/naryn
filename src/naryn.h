@@ -264,7 +264,7 @@ protected:
     static struct sigaction     s_old_sigalrm_act;
     static struct sigaction     s_old_sigchld_act;
 	static int                  s_ref_count;
-	static int                  s_sigint_fired;
+	static volatile sig_atomic_t s_sigint_fired;
     static bool                 s_sigalrm_fired;
 	static unsigned             s_protect_counter;
 

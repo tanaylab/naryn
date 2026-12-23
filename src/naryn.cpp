@@ -37,7 +37,7 @@ struct sigaction         Naryn::s_old_sigint_act;
 struct sigaction         Naryn::s_old_sigalrm_act;
 struct sigaction         Naryn::s_old_sigchld_act;
 int                      Naryn::s_ref_count = 0;
-int                      Naryn::s_sigint_fired = 0;
+volatile sig_atomic_t    Naryn::s_sigint_fired = 0;
 bool                     Naryn::s_sigalrm_fired = 0;
 unsigned                 Naryn::s_protect_counter = 0;
 bool                     Naryn::s_is_kid = false;
@@ -629,7 +629,7 @@ void Naryn::load_options()
 
 void Naryn::sigint_handler(int)
 {
-	++s_sigint_fired;
+	s_sigint_fired = 1;
 
     // Normally this condition should be always true since the kid installs the default handler for SIGINT.
     // However due to race condition the old handler might still be in use.
