@@ -1768,22 +1768,14 @@ void EMRDb::unload_track(const char *track_name, const bool& overridden, const b
             vdebug("Unloaded track %s from memory", track_name);
         }
 
-        //If the track was overriding another track
-        //touch  the relevant  .naryn file  so next
-        //refresh will reload the overridden track 
-        
+        // If the track was overriding another track, the next refresh has to read the lists again to
+        // find the overridden one. They are touched for sessions of older versions, where the user may
+        // write to them.
         if ((itrack->second.dbs.size() > 0) || overridden) {
-
-            int fd;
-
-            for (int i=0; i < (int)m_rootdirs.size(); i++) {
-                if ((fd = open(track_list_filename(m_rootdirs[i]).c_str(), O_WRONLY, 0)) == -1) {
-                    verror("Failed opening file %s", track_list_filename(m_rootdirs[i]).c_str());
-                }
-                futimens(fd, NULL);
-                close(fd);
+            for (const auto &rootdir : m_rootdirs) {
+                m_track_list_ts[rootdir] = {0, 0};
+                utimensat(AT_FDCWD, track_list_filename(rootdir).c_str(), NULL, 0);
             }
-            
         }
 
         hidden_in = itrack->second.dbs;

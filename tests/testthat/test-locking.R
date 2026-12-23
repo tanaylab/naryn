@@ -1320,3 +1320,32 @@ test_that("emr_track.info of a logical track whose source is renamed in the mean
     expect_match(res, "Source track x of logical track l does not exist")
     expect_equal(emr_track.info("l")$num.vals, 2)
 })
+
+test_that("tracks are created, moved and removed when the global db cannot be written to", {
+    skip_if(Sys.info()[["effective_user"]] == "root")
+    dbs <- fresh_db_pair("lock_db_readonly_global")
+    emr_track.logical.create("l", "ta")
+    set_mode <- function(files, dir) {
+        Sys.chmod(list.files(dbs[1], all.files = TRUE, full.names = TRUE, no.. = TRUE, include.dirs = FALSE), files)
+        Sys.chmod(dbs[1], dir)
+    }
+    withr::defer(set_mode("755", "755"))
+    for (with_lock in c(TRUE, FALSE)) {
+        set_mode("755", "755")
+        if (!with_lock) unlink(list.files(dbs[1], "\\.lock$", all.files = TRUE, full.names = TRUE))
+        set_mode("555", "555")
+        import_track("t", 1:3, space = dbs[2])
+        import_track("ta", 1:3, space = dbs[2], override = TRUE)
+        expect_error(import_track("l", 1:3, space = dbs[2], override = TRUE), "already exists as a logical track")
+        emr_track.addto("t", data.frame(id = 4, time = 1, value = 4))
+        emr_track.mv("t", "t2")
+        expect_equal(emr_extract("t2")$t2, 1:4)
+        emr_track.var.set("t2", "v", 1)
+        emr_track.rm("t2", force = TRUE)
+        emr_track.rm("ta", force = TRUE)
+        import_track("ta", 1:3, space = dbs[2], override = TRUE)
+        emr_track.rm("ta", force = TRUE)
+        expect_equal(emr_extract("ta")$ta, 1)
+        expect_error(import_track("t", 1), "Permission denied|cannot|Failed|Error")
+    }
+})
