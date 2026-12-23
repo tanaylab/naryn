@@ -58,12 +58,12 @@
         # to be filtered. which are then applied on
         # the source track.
         if (operator != "=") {
-            val <- ltrack_info$values[which(match.fun(operator)(ltrack_info$values, val))]
+            val <- ltrack_info$values[which(match.fun(operator)(.emr_float(ltrack_info$values), .emr_float(val)))]
             operator <- "="
         } else if (is.null(val)) {
             val <- ltrack_info$values
         } else {
-            val <- intersect(val, ltrack_info$values)
+            val <- unique(val[.emr_float(val) %in% .emr_float(ltrack_info$values)])
         }
 
         # when the user requests a filter with values
@@ -345,7 +345,7 @@
                 } else {
                     src <- src[[1]]
                     if (!is.null(val)) {
-                        src <- src[src$value %in% val, ]
+                        src <- src[.emr_float(src$value) %in% .emr_float(val), ]
                     }
                     src <- unique(src[, intersect(c("id", "time", if (records$keepref) "ref"), colnames(src)), drop = FALSE])
                     val <- NULL

@@ -531,17 +531,17 @@ void NRTrackExprScanner::create_expr_iterator(IteratorWithFilter *itr, SEXP rite
         const EMRLogicalTrack *logical_track  =
             g_db->logical_track(CHAR(Rf_asChar(riterator)));        
         expr_itr = new EMRTrackIterator(g_db->logical_track_source(CHAR(Rf_asChar(riterator))), keepref, stime, etime,
-                                        unordered_set<double>(logical_track->values.begin(), logical_track->values.end()));
+                                        logical_track->record_values());
     } else if (Rf_isNull(riterator)) {
         string track_name, var_name;
         EMRTrack *track = NULL;
-        set<int> iterator_vals; // values of the logical track that the iterator goes by, empty = all the records
+        set<float> iterator_vals; // values of the logical track that the iterator goes by, empty = all the records
 
         for (unsigned ivar = 0; ivar < vars.get_num_track_vars(); ++ivar) {
             // if the virtual track is a logical track, or the vtrack source is a logical track, and
             // the logical track has values (filtering a physical track) - the iterator goes only by the records with those values
             string logical_track_name = vars.get_logical_track_source(ivar); // test if vtrack source is a logical track
-            set<int> vals;
+            set<float> vals;
 
             var_name = vars.get_var_name(ivar);
             if (g_db->logical_track(var_name)) // vtrack is a logical track

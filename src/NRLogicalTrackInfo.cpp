@@ -97,7 +97,7 @@ SEXP emr_logical_track_user_info(SEXP _track, SEXP _source, SEXP _dbdirs, SEXP _
         const EMRLogicalTrack *logical_track = g_db->logical_track(logical_trackname);
         if (!logical_track)
             verror("Logical track %s does not exist", logical_trackname);
-        const unordered_set<double> vals(logical_track->values.begin(), logical_track->values.end());
+        const unordered_set<double> vals = logical_track->record_values();
         CleanDb clean_db(dbdirs, load_on_demand);
 
         LogicalTrackInfo summary;

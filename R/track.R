@@ -133,7 +133,7 @@ emr_track.addto <- function(track, src, force = FALSE, remove_unknown = FALSE) {
             stop("Invalid format of src. Please provide a data frame with 'id','time','ref' and 'value' columns.")
         }
 
-        if (!is.null(ltrack$values) && !all(src$value %in% ltrack$values)) {
+        if (!is.null(ltrack$values) && !all(.emr_float(src$value) %in% .emr_float(ltrack$values))) {
             stop(sprintf("src contains values which are not part of the logical track. You can add them directly to the physical track (\"%s\")", ltrack$source))
         }
 
@@ -929,7 +929,7 @@ emr_track.unique <- function(track) {
         ltrack <- emr_track.logical.info(track)
         res <- .emr_call("emr_track_unique", ltrack$source, .emr_env())
         if (!is.null(ltrack$values)) {
-            res <- res[res %in% ltrack$values]
+            res <- res[res %in% .emr_float(ltrack$values)]
         }
     } else {
         res <- .emr_call("emr_track_unique", track, .emr_env())

@@ -73,7 +73,7 @@
         params <- ltrack_info$values
     }
 
-    params <- params[params %in% ltrack_info$values]
+    params <- params[.emr_float(params) %in% .emr_float(ltrack_info$values)]
 
     if (length(params) == 0) {
         params <- NA

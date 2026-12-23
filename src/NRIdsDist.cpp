@@ -208,8 +208,8 @@ SEXP emr_ids_vals_dist(SEXP _ids, SEXP _tracks, SEXP _stime, SEXP _etime, SEXP _
 
             const EMRLogicalTrack *logical_track = g_db->logical_track(CHAR(STRING_ELT(_tracks, itrack - tracks.begin())));
             if (logical_track && logical_track->has_values()) {
-                const unordered_set<double> vals(logical_track->values.begin(), logical_track->values.end());
-                unique_vals.erase(remove_if(unique_vals.begin(), unique_vals.end(), [&vals](double val) { return !vals.count(val); }), unique_vals.end());
+                const unordered_set<double> vals = logical_track->record_values();
+                unique_vals.erase(remove_if(unique_vals.begin(), unique_vals.end(), [&vals](double val) { return !vals.count((float)val); }), unique_vals.end());
             }
             tot_num_vals += unique_vals.size();
 

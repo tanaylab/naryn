@@ -272,7 +272,7 @@ inline bool EMRTrack::Iterator::passed_operator(double val){
     //than m_vals is a vector of one value exactly.
     switch(m_vals_op){
         case OPS::eq:
-            return (m_vals.find(val) != m_vals.end());
+            return (m_vals.find((float)val) != m_vals.end()); // m_vals are floats
         case OPS::gt:
             return (val > *m_vals.begin());
         case OPS::gte:

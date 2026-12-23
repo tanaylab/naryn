@@ -315,7 +315,7 @@ void EMRTrackSparse<T>::ids(vector<unsigned> &ids, unordered_set<double> &vals2c
         bool add_id = false;
         for (unsigned irec = m_data[idata].rec_idx;
              irec < m_data[idata].rec_idx + n; ++irec){
-            if (vals2compare.find((double)m_recs[irec].val) !=
+            if (vals2compare.find((float)m_recs[irec].val) !=
                 vals2compare.end()) {
                 add_id = true;
                 break;

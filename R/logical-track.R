@@ -75,6 +75,11 @@ emr_track.logical.create <- function(track, src, values = NULL) {
 }
 
 # The values are stored as integers. No values at all would make the logical track an alias of its source
+# The numbers as tracks keep them, which are 4 byte floats. A large number is rounded there.
+.emr_float <- function(x) {
+    readBin(writeBin(as.double(x), raw(), size = 4), "double", n = length(x), size = 4)
+}
+
 check_logical_track_values <- function(values) {
     if (is.null(values)) {
         return(invisible())

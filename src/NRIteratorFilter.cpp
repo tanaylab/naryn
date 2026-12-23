@@ -176,8 +176,7 @@ EMRIteratorFilterItem *NRIteratorFilter::create_filter_item(vector<SEXP> &filter
 
         if (logical_track) {
             track = g_db->logical_track_source(str);
-            unordered_set<double> vals(logical_track->values.begin(),
-                                       logical_track->values.end());
+            unordered_set<double> vals = logical_track->record_values();
             filter->m_itr = new EMRTrackIterator(track, filter->m_keepref,
                                                  stime, etime, std::move(vals));
             return filter;

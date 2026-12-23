@@ -25,6 +25,14 @@ class EMRLogicalTrack {
 
         bool has_values() const { return !values.empty(); }
 
+        // The values as they are in the records of the source, which are floats. A large value is rounded there.
+        unordered_set<double> record_values() const {
+            unordered_set<double> res;
+            for (int value : values)
+                res.insert((float)value);
+            return res;
+        }
+
         const char* get_source() const {
             return source.c_str();
         }

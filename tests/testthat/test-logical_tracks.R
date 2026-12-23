@@ -2220,3 +2220,48 @@ test_that("coverage of a logical track counts only its own records", {
     expect_equal(emr_ids_vals_coverage(ids, "t_ref_2", filter = "f_ref")$count, 1)
     expect_equal(emr_ids_vals_coverage(ids, "t_ref_2")$count, 2)
 })
+
+test_that("a logical track finds values that a track cannot keep exactly", {
+    # tracks keep 4 byte floats: 1110008970 and 1110008971 become the same number
+    codes <- c(5, 1110008970, 1110008971, 1110021941)
+    ids <- sort(emr_track.ids("patients.dob")$id)[1:6]
+    records <- data.frame(id = ids, time = 5, value = codes[c(1, 2, 3, 4, 2, 3)])
+    emr_track.import("big_codes", space = "global", categorical = TRUE, src = records)
+    withr::defer(emr_track.rm("big_codes", force = TRUE))
+    for (dense in c(TRUE, FALSE)) {
+        if (!dense) {
+            records$id <- c(ids[1:5], max(emr_track.ids("patients.dob")$id))
+            emr_track.import("big_codes", space = "global", categorical = TRUE, src = records, override = TRUE)
+        }
+        for (code in codes) {
+            emr_track.logical.create("l_big", "big_codes", code)
+            emr_vtrack.create("v_big", "l_big", func = "exists")
+            found <- records$id[records$value %in% if (code %in% codes[2:3]) codes[2:3] else code]
+            expect_ids <- function(x) expect_equal(sort(unique(x$id)), found, info = paste(code, dense))
+            expect_ids(emr_extract("l_big"))
+            expect_ids(emr_extract("l_big", iterator = "l_big"))
+            expect_ids(emr_extract("l_big", iterator = "l_big", keepref = TRUE))
+            expect_ids(emr_extract("l_big", iterator = "big_codes") %>% dplyr::filter(!is.na(l_big)))
+            expect_ids(emr_extract("big_codes", iterator = "big_codes", filter = "l_big"))
+            expect_ids(emr_extract("big_codes", iterator = "big_codes", filter = emr_filter.create(NULL, "big_codes", val = code)))
+            expect_ids(emr_extract("big_codes", iterator = "big_codes", filter = emr_filter.create(NULL, "l_big", keepref = TRUE)))
+            expect_ids(emr_screen("v_big == 1", iterator = "big_codes"))
+            expect_ids(emr_track.ids("l_big"))
+            expect_equal(emr_track.info("l_big")$num.vals, length(found))
+            expect_equal(as.numeric(emr_track.unique("l_big")), as.numeric(unique(emr_extract("l_big")$l_big)))
+            expect_equal(emr_ids_coverage(data.frame(id = ids), "l_big")[["l_big"]], sum(ids %in% found))
+            expect_equal(sum(emr_ids_vals_coverage(data.frame(id = ids), "l_big")$count), sum(ids %in% found))
+            # val and params, as they were imported and as they are in the track
+            stored <- unique(emr_extract("l_big")$l_big)
+            for (val in list(code, stored, c(7, code))) {
+                expect_ids(emr_extract("big_codes", iterator = "big_codes", filter = emr_filter.create(NULL, "l_big", val = val)))
+                emr_vtrack.create("v_big", "l_big", func = "exists", params = val)
+                expect_ids(emr_screen("v_big == 1", iterator = "big_codes"))
+            }
+            expect_ids(emr_extract("big_codes", iterator = "big_codes", filter = emr_filter.create(NULL, "l_big", val = stored, operator = ">=")))
+            expect_equal(nrow(emr_extract("big_codes", iterator = "big_codes", filter = emr_filter.create(NULL, "l_big", val = stored, operator = ">"))), 0)
+            expect_equal(nrow(emr_extract("big_codes", iterator = "big_codes", filter = emr_filter.create(NULL, "l_big", val = 7))), 0)
+            emr_track.logical.rm("l_big", force = TRUE)
+        }
+    }
+})
