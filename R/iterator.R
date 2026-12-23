@@ -42,10 +42,6 @@ iterator_by_period <- function(stime, etime, n, period) {
                 hour = emr_time2date(stime)$hour
             ))
 
-    if (!is.null(etime)) { # the dates above ignore the hour
-        times <- times[times <= etime]
-    }
-
     iterator <- data.frame(stime = times, etime = times)
 
     return(iterator)

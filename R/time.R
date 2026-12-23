@@ -300,14 +300,13 @@ emr_char2time <- function(char) {
 
     # Every string is converted by the first format that fits it: a vector may contain dates with and
     # without the hour. In UTC, as in other time zones hours are skipped by daylight saving time.
-    # as.POSIXct ignores what follows a format, so the whole string is checked first.
-    form <- "^\\s*[0-9]+[-/][0-9]+[-/][0-9]+([T ]+[0-9]+(:[0-9]+(:[0-9]+([.][0-9]*)?)?)?Z?)?\\s*$"
-    str <- ifelse(grepl(form, char), sub("T", " ", char), NA)
+    # as.POSIXct ignores what follows a format.
+    str <- sub("^([^T]*[0-9])T([0-9])", "\\1 \\2", char)
     formats <- c("%Y-%m-%d %H:%M:%OS", "%Y/%m/%d %H:%M:%OS", "%Y-%m-%d %H:%M", "%Y/%m/%d %H:%M", "%Y-%m-%d %H", "%Y/%m/%d %H", "%Y-%m-%d", "%Y/%m/%d")
     posix <- as.POSIXct(str, format = formats[1], tz = "UTC")
     for (format in formats[-1]) {
-        fits <- is.na(posix) & (grepl("%H", format) | !grepl("[0-9]\\s+[0-9]", str))
-        posix[fits] <- as.POSIXct(str[fits], format = format, tz = "UTC")
+        missing <- is.na(posix)
+        posix[missing] <- as.POSIXct(str[missing], format = format, tz = "UTC")
     }
     if (any(is.na(posix) & !is.na(char))) {
         stop("character string is not in a standard unambiguous format", call. = FALSE)

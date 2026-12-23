@@ -16,8 +16,6 @@ public:
 	virtual bool next();
     virtual bool next(const EMRPoint &jumpto);
 
-	const EMRTrack *track() const { return m_itr.track(); }
-
 	virtual uint64_t size() const { return m_itr.size(); }
     virtual uint64_t idx() const { return m_itr.idx(); }
 

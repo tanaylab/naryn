@@ -297,20 +297,6 @@ test_that("emr_char2time converts every string in its own format", {
     expect_error(emr_char2time(c("2016-03-25", "savta")), "not in a standard unambiguous format")
 })
 
-test_that("periodic iterators do not pass the hour of etime", {
-    stime <- emr_date2time(1, 1, 2002, 10)
-    for (args in list(
-        list(emr_monthly_iterator, emr_date2time(1, 3, 2002, 9), emr_date2time(1, 1:3, 2002, 10)),
-        list(emr_yearly_iterator, emr_date2time(1, 1, 2004, 9), emr_date2time(1, 1, 2002:2004, 10))
-    )) {
-        etime <- args[[2]]
-        expect_equal(args[[1]](stime, etime)$stime, args[[3]][1:2])
-        expect_equal(args[[1]](stime, etime, n = 5)$stime, args[[3]][1:2])
-        expect_equal(args[[1]](stime, etime, n = 1)$stime, args[[3]][1:2])
-        expect_equal(args[[1]](stime, etime + 1)$stime, args[[3]])
-    }
-})
-
 test_that("emr_time2char writes the hour of midnight", {
     midnight <- emr_date2time(25, 3, 2016)
     expect_equal(emr_time2char(midnight, show_hour = TRUE), "2016-03-25 00:00:00")
@@ -341,14 +327,6 @@ test_that("emr_char2time does not lose the hour of any string", {
     seven <- emr_date2time(2, 9, 2016, 7)
     expect_equal(emr_char2time(c("2016-09-02T07:00:00", "2016-09-02T07:00", "2016-09-02 07", "2016/09/02 7")), rep(seven, 4))
     expect_equal(emr_char2time(c("2016-09-02 07:00:00", "2016-09-02 ", "2016/9/2")), c(seven, seven - 7, seven - 7))
-    expect_error(emr_char2time("2016-09-02 junk"), "standard unambiguous format")
-    expect_error(emr_char2time("2016-09-02 25"), "standard unambiguous format")
-    for (time in c(
-        "2016-09-02 07:00 PM", "2016-09-02 7:00:00pm", "2016-09-02 07 am", "2016-09-02 07:00 p.m.", "2016-09-02 07:00 PM EST",
-        "2016-09-02 07:00:00+02:00", "2016-09-02 07:00 junk", "2016-09-02 07:5x"
-    )) {
-        expect_error(emr_char2time(time), "standard unambiguous format")
-    }
     expect_equal(emr_char2time(c("2016-09-02T07:00:00Z", "2016-09-02 07:00:00.25", " 2016-09-02 07:00 ")), rep(seven, 3))
     expect_equal(emr_char2time("2016-09-01 24:00"), seven - 7)
 })

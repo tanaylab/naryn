@@ -534,7 +534,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
             df.m_val = numeric_limits<double>::quiet_NaN();
 
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount()) &&
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT) &&
                     (df.m_vals2compare.empty() || df.m_vals2compare.find((float)irec->v()) != df.m_vals2compare.end()))
                 {
                     if (std::isnan(df.m_val))
@@ -551,7 +551,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
         {
             df.m_val = 0;
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount()) &&
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT) &&
                     (df.m_vals2compare.empty() || df.m_vals2compare.find((float)irec->v()) != df.m_vals2compare.end()))
                 {
                     df.m_val = 1;
@@ -565,7 +565,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
             df.m_frequent_vals.clear();
 
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount()) &&
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT) &&
                     (df.m_vals2compare.empty() || df.m_vals2compare.find((float)irec->v()) != df.m_vals2compare.end()))
                     df.m_frequent_vals.push_back(irec->v());
             }
@@ -601,7 +601,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
             unsigned num_vs = 0;
 
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount()) &&
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT) &&
                     (df.m_vals2compare.empty() || df.m_vals2compare.find((float)irec->v()) != df.m_vals2compare.end()))
                     ++num_vs;
             }
@@ -610,7 +610,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
                 unsigned cnt = unif_rand() * num_vs;
 
                 for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                    if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount()) &&
+                    if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT) &&
                         (df.m_vals2compare.empty() || df.m_vals2compare.find((float)irec->v()) != df.m_vals2compare.end()))
                     {
                         if (!cnt) {
@@ -629,7 +629,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
             unsigned num_vs = 0;
 
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount()) &&
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT) &&
                     (df.m_vals2compare.empty() || df.m_vals2compare.find((float)irec->v()) != df.m_vals2compare.end()))
                     ++num_vs;
             }
@@ -638,7 +638,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
                 unsigned cnt = unif_rand() * num_vs;
 
                 for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                    if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount()) &&
+                    if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT) &&
                         (df.m_vals2compare.empty() || df.m_vals2compare.find((float)irec->v()) != df.m_vals2compare.end()))
                     {
                         if (!cnt) {
@@ -658,7 +658,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
             double sum = 0;
 
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount())) {
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT)) {
                     sum += irec->v();
                     ++num_vs;
                 }
@@ -671,7 +671,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
             df.m_val = 0;
 
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount()) &&
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT) &&
                     (df.m_vals2compare.empty() || df.m_vals2compare.find((float)irec->v()) != df.m_vals2compare.end()))
                     ++df.m_val;
             }
@@ -683,7 +683,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
 
             df.m_val = 0;
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount())) {
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT)) {
                     df.m_val += irec->v();
                     ++num_vs;
                 }
@@ -698,7 +698,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
 
             df.m_val = numeric_limits<double>::max();
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount())) {
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT)) {
                     df.m_val = min(df.m_val, irec->v());
                     ++num_vs;
                 }
@@ -713,7 +713,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
 
             df.m_val = -numeric_limits<double>::max();
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount())) {
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT)) {
                     df.m_val = max(df.m_val, irec->v());
                     ++num_vs;
                 }
@@ -730,7 +730,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
             double square_diff_sum = 0;
 
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount())) {
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT)) {
                     double diff = irec->v() - mean;
                     ++num_vs;
                     mean += diff / num_vs;
@@ -750,7 +750,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
             double sum = 0;
 
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount())) {
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT)) {
                     sum += percentile_upper(irec);
                     ++num_vs;
                 }
@@ -764,7 +764,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
 
             df.m_val = numeric_limits<double>::max();
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount())) {
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT)) {
                     df.m_val = min(df.m_val, (double)percentile_upper(irec));
                     ++num_vs;
                 }
@@ -779,7 +779,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
 
             df.m_val = -numeric_limits<double>::max();
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount())) {
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT)) {
                     df.m_val = max(df.m_val, (double)percentile_upper(irec));
                     ++num_vs;
                 }
@@ -794,7 +794,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
             double sum = 0;
 
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount())) {
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT)) {
                     sum += percentile_lower(irec);
                     ++num_vs;
                 }
@@ -808,7 +808,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
 
             df.m_val = numeric_limits<double>::max();
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount())) {
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT)) {
                     df.m_val = min(df.m_val, (double)percentile_lower(irec));
                     ++num_vs;
                 }
@@ -823,7 +823,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
 
             df.m_val = -numeric_limits<double>::max();
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount())) {
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT)) {
                     df.m_val = max(df.m_val, (double)percentile_lower(irec));
                     ++num_vs;
                 }
@@ -836,7 +836,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
         {
             df.m_sp.reset();
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount()))
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT))
                     df.m_sp.add(irec->v(), unif_rand);
             }
         }
@@ -851,7 +851,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
             double x2_sum = 0;
 
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount())) {
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT)) {
                     double x_diff = irec->time().hour() - x_avg;
                     ++num_vs;
                     x_avg += x_diff / num_vs;
@@ -876,7 +876,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
                 df.m_val = numeric_limits<double>::quiet_NaN();
 
                 for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                    if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount()) &&
+                    if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT) &&
                         (df.m_vals2compare.empty() || df.m_vals2compare.find((float)irec->v()) != df.m_vals2compare.end()))
                     {
                         if (std::isnan(df.m_val))
@@ -898,7 +898,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
                 double sum = 0;
 
                 for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                    if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount())) {
+                    if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT)) {
                         if (num_vs && irec->time().hour() != hour)
                             break;
                         hour = irec->time().hour();
@@ -917,7 +917,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
                 df.m_val = numeric_limits<double>::quiet_NaN();
 
                 for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                    if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount()) &&
+                    if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT) &&
                         (df.m_vals2compare.empty() || df.m_vals2compare.find((float)irec->v()) != df.m_vals2compare.end()))
                     {
                         if (irec->time().hour() != hour)
@@ -935,7 +935,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
                 double sum = 0;
 
                 for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                    if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount())) {
+                    if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT)) {
                         if (num_vs && irec->time().hour() != hour) {
                             sum = 0;
                             num_vs = 0;
@@ -957,7 +957,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
                 df.m_val = numeric_limits<double>::quiet_NaN();
 
                 for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                    if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount()) &&
+                    if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT) &&
                         (df.m_vals2compare.empty() || df.m_vals2compare.find((float)irec->v()) != df.m_vals2compare.end()))
                     {
                         double distance = fabs(mid_time - irec->time().hour());
@@ -983,7 +983,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
                 double sum = 0;
 
                 for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                    if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount())) {
+                    if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT)) {
                         double distance = fabs(mid_time - irec->time().hour());
 
                         if (min_distance < distance)
@@ -1007,7 +1007,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
             df.m_val = numeric_limits<double>::quiet_NaN();
 
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount()) &&
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT) &&
                     (df.m_vals2compare.empty() || df.m_vals2compare.find((float)irec->v()) != df.m_vals2compare.end()))
                 {
                     df.m_val = irec->time().hour();
@@ -1021,7 +1021,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
             df.m_val = numeric_limits<double>::quiet_NaN();
 
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount()) &&
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT) &&
                     (df.m_vals2compare.empty() || df.m_vals2compare.find((float)irec->v()) != df.m_vals2compare.end()))
                     df.m_val = irec->time().hour();
             }
@@ -1035,7 +1035,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
             df.m_val = numeric_limits<double>::quiet_NaN();
 
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount()) &&
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT) &&
                     (df.m_vals2compare.empty() || df.m_vals2compare.find((float)irec->v()) != df.m_vals2compare.end()))
                 {
                     EMRTimeStamp::Hour hour = irec->time().hour();
@@ -1060,7 +1060,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
             df.m_val = numeric_limits<double>::quiet_NaN();
 
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount()) &&
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT) &&
                     (df.m_vals2compare.empty() || df.m_vals2compare.find((float)irec->v()) != df.m_vals2compare.end())) {
                     EMRTimeStamp::Hour hour = irec->time().hour();
                     double distance = fabs(mid_time - hour);
@@ -1081,7 +1081,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
             df.m_val = numeric_limits<double>::quiet_NaN();
 
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount()) &&
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT) &&
                     (df.m_vals2compare.empty() || df.m_vals2compare.find((float)irec->v()) != df.m_vals2compare.end()))
                 {
                     df.m_val = irec->time().hour() - interv.stime;
@@ -1095,7 +1095,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
             df.m_val = numeric_limits<double>::quiet_NaN();
 
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount()) &&
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT) &&
                     (df.m_vals2compare.empty() || df.m_vals2compare.find((float)irec->v()) != df.m_vals2compare.end()))
                     df.m_val = irec->time().hour() - interv.stime;
             }
@@ -1106,7 +1106,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
             df.m_val = numeric_limits<double>::quiet_NaN();
 
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount()) &&
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT) &&
                     (df.m_vals2compare.empty() || df.m_vals2compare.find((float)irec->v()) != df.m_vals2compare.end()))
                 {
                     df.m_val = interv.etime - irec->time().hour();
@@ -1120,7 +1120,7 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
             df.m_val = numeric_limits<double>::quiet_NaN();
 
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
-                if (!std::isnan(irec->v()) && interv.matches_ref(irec->time().refcount()) &&
+                if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT) &&
                     (df.m_vals2compare.empty() || df.m_vals2compare.find((float)irec->v()) != df.m_vals2compare.end()))
                     df.m_val = interv.etime - irec->time().hour();
             }

@@ -1039,9 +1039,8 @@ bool EMRDb::check_track_write(const string &track, const string &db_id, bool ove
             verror("Can not write track to %s the same track already exists in %s. This kind of write has no effect.", db_id.c_str(), info->db_id.c_str());
     }
 
-    // Two such tracks cannot be told apart: some functions would use the one and some the other. A track of
-    // an older version that has the name of a logical track can still be rewritten.
-    if (logical_track_exists(track) && !(info && info->db_id == db_id))
+    // A track of another db may hide a logical track, as it may hide other tracks of the global db
+    if (!info && logical_track_exists(track) && (!override || db_id == m_rootdirs[0]))
         verror("Track %s already exists as a logical track", track.c_str());
 
     if (info && track == DOB_TRACKNAME && get_db_idx(db_id) != 0)

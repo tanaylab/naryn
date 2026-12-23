@@ -102,7 +102,7 @@ emr_extract("dense_track", iterator = iter, stime = 1, etime = 3) \cr
 iter <- emr_monthly_iterator(emr_date2time(1, 1, 2002), n = 15) \cr
 emr_extract("dense_track", iterator = iter, stime = 1, etime = 3) \cr
 }
-\item{Implicit Iterator: }{The iterator is set implicitly if its value remains `NULL` (which is the default). In that case the track expression is analyzed and searched for track names. If all the track variables or virtual track variables point to the same track, this track is used as a source for a track iterator. If more then one track appears in the track expression, an error message is printed out notifying ambiguity. The same error is given when logical tracks which select different records of one physical track are used together, or such a logical track together with the physical track.}
+\item{Implicit Iterator: }{The iterator is set implicitly if its value remains `NULL` (which is the default). In that case the track expression is analyzed and searched for track names. If all the track variables or virtual track variables point to the same track, this track is used as a source for a track iterator. If more then one track appears in the track expression, an error message is printed out notifying ambiguity.}
 }
 
 

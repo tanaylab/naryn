@@ -90,34 +90,21 @@
     return(res)
 }
 
-# Whether one of the named filters in a parsed filter expression has keepref
-.emr_filter_keepref <- function(filter) {
-    any(purrr::map_lgl(all.vars(filter), ~ emr_filter.exists(.x) && isTRUE(emr_filter.info(.x)$keepref)))
-}
-
 .extract_vtrack_filters <- function(vtracks, iterator, keepref, stime, etime, env) {
     # if the iterator is the same as the virtual track iterator and the
     # virtual track has a filter, we can optimize the extract call by applying
-    # that filter. This holds only when all the virtual tracks have such a filter and
-    # look at the point of the iterator itself (no time.shift or id.map). A filter with keepref may pass
-    # only at another reference of the same time, whose record the virtual track sees as well, and without the
-    # references its negation may fail where some of the records pass.
+    # that filter.
     # In the future we would want to add another optimization and apply the original iterator
     # filters, excluding those which are virtual tracks.
     vtrack_filters <- vtracks %>%
         purrr::keep(~
             !is.null(emr_vtrack.info(.x)$filter) &&
-                is.null(emr_vtrack.info(.x)$time_shift) &&
-                is.null(emr_vtrack.info(.x)$id_map) &&
                 is.character(iterator) &&
                 is.character(emr_vtrack.info(.x)$src) &&
-                iterator == emr_vtrack.info(.x)$src &&
-                # these functions have a value also where the filter does not pass
-                !tolower(emr_vtrack.info(.x)$func %||% "") %in% c("exists", "size") &&
-                !.emr_filter_keepref(emr_vtrack.info(.x)$filter)) %>%
+                iterator == emr_vtrack.info(.x)$src) %>%
         purrr::map_chr(~ paste(deparse(emr_vtrack.info(.x)$filter), collapse = " "))
 
-    if (length(vtrack_filters) == length(vtracks)) {
+    if (length(vtrack_filters) > 0) {
         extract_filter <- paste(glue::glue("({vtrack_filters})"), collapse = " | ")
     } else {
         extract_filter <- NULL
@@ -131,83 +118,6 @@
     )
 
     return(vtrack_filters_result)
-}
-
-# A filter without 'val' on a virtual track selects the points at which the virtual track has at least one record:
-# records of its source that pass its params, filter, id.map and keepref, in the window of the time shifts of
-# both. The function of the virtual track matters only for 'val'.
-#
-# The virtual track has to be extracted at the points of the iterator when the filter has 'val', or when the
-# virtual track has a filter or an id map. In the other cases a filter on the source of the virtual track
-# selects the same points.
-.emr_should_extract_filter <- function(name, filter, vtrack) {
-    if (isTRUE(filter$keepref) && any(filter$time_shift != 0)) {
-        stop(sprintf("Filter %s: 'time.shift' is not allowed when keepref is 'TRUE'", name), call. = FALSE)
-    }
-
-    res <- !is.null(filter$val) || !is.null(vtrack$filter) || !is.null(vtrack$id_map)
-
-    # the virtual track is extracted only at the points of the iterator, so the
-    # values of the expiration window are not known
-    if (!is.null(filter$expiration) && (res || isTRUE(filter$keepref))) {
-        stop(sprintf("Filter %s: 'expiration' cannot be used with a virtual track together with 'val' or 'keepref', or when the virtual track has a filter or an id.map", name), call. = FALSE)
-    }
-
-    res
-}
-
-# Whether the time shift of a filter is a window and not a single hour
-.emr_is_time_window <- function(time_shift) {
-    length(unique(time_shift)) > 1
-}
-
-# The part of a virtual track which determines the points that a filter without 'val' selects
-.emr_vtrack_records <- function(filter, vtrack) {
-    if (is.null(filter$time_shift) || is.null(vtrack$time_shift)) {
-        time_shift <- filter$time_shift %||% vtrack$time_shift
-    } else {
-        time_shift <- rep_len(sort(filter$time_shift), 2) + rep_len(sort(vtrack$time_shift), 2)
-    }
-
-    list(
-        time_shift = time_shift,
-        # params of the other functions are values
-        params = if (!identical(tolower(vtrack$func), "quantile")) vtrack$params,
-        # references cannot be compared in a time window
-        keepref = (isTRUE(filter$keepref) || vtrack$keepref) &&
-            !any(time_shift != 0) && is.null(vtrack$id_map$time.shift) && is.null(filter$expiration)
-    )
-}
-
-# Records of the source of a virtual track with a missing value, which all the functions of virtual tracks skip
-.emr_vtrack_nan_records <- function(vtrack, stime, etime, env) {
-    src <- vtrack$src
-    if (!is.null(vtrack$params)) {
-        return(NULL)
-    }
-
-    if (is.character(src)) {
-        # the hours at which the virtual track looks
-        shift <- range(vtrack$time_shift %||% 0) + range(vtrack$id_map$time.shift %||% 0)
-        max_hour <- 2^24 - 2
-        scope <- pmin(pmax(c(stime %||% 0, etime %||% max_hour) + shift, 0), max_hour)
-        records <- do.call(
-            emr_screen,
-            list(
-                sprintf("is.nan(%s)", src),
-                iterator = src, keepref = TRUE, stime = scope[1], etime = scope[2],
-                filter = if (!is.null(vtrack$filter)) paste(deparse(vtrack$filter), collapse = " ")
-            ),
-            quote = TRUE, envir = env
-        )
-    } else {
-        records <- src[[1]][is.na(src[[1]]$value), ]
-    }
-
-    if (NROW(records) > 0) {
-        records$value <- 0
-        records
-    }
 }
 
 .emr_detect_vtrack_filters <- function(filter) {
@@ -255,107 +165,75 @@
 
     orig_filters <- list(new = rm_filters, updated = orig_vt_filters)
 
-    orig_vtracks <- names(.naryn$EMR_VTRACKS)
-    on.exit(purrr::walk(setdiff(names(.naryn$EMR_VTRACKS), orig_vtracks), emr_vtrack.rm))
-
     tryCatch(
         {
             # create a filter with the same name as the virtual track
             purrr::walk(explicit_vtracks, ~ {
-                .create_named_filter(filter = .x, src = .x)
+                vtrack <- emr_vtrack.info(.x)
+                .create_named_filter(
+                    filter = .x,
+                    src = .x,
+                    time.shift = vtrack$time_shift
+                )
             })
 
+            # We only need to extract filters which either:
+            # 1. Have a value parameter, i.e. filter the result of the virtual track extraction.
+            # 2. Their source virtual track has a filter.
+            # 3. Have a different time shift than the virtual track.
+            # In all other cases we can just create a new filter based on the source virtual track,
+            # with the same time.shift and expiration
             vtrack_filters_to_extract <- purrr::keep(vtrack_filters, ~ {
                 filter_i <- emr_filter.info(.x)
-                .emr_should_extract_filter(.x, filter_i, emr_vtrack.info(filter_i$src))
+                vtrack_i <- emr_vtrack.info(filter_i$src)
+                return(
+                    !is.null(filter_i$val) ||
+                        !is.null(vtrack_i$filter) ||
+                        (
+                            !is.null(filter_i$time_shift) &&
+                                !is.null(vtrack_i$time_shift) &&
+                                !(all(filter_i$time_shift == vtrack_i$time_shift))
+                        )
+                )
             })
 
             other_vtrack_filters <- setdiff(vtrack_filters, vtrack_filters_to_extract)
 
-            if (length(vtrack_filters_to_extract) > 0 && is.null(iterator)) {
+            vtracks <- purrr::map_chr(vtrack_filters_to_extract, ~ {
+                emr_filter.info(.x)$src
+            })
+
+            if (length(vtracks) > 0 && is.null(iterator)) {
                 stop("Please specify an iterator. NULL iterator is not allowed when there are filters on vtracks.")
             }
 
-            # Extract a temporary virtual track. Without 'val' it has a value wherever there is a record, and with
-            # 'val' it looks at the hour of the filter. Only a time window with 'val' is left to the new filter.
-            vtracks <- purrr::map_chr(vtrack_filters_to_extract, ~ {
-                filter_i <- emr_filter.info(.x)
-                use_values <- !is.null(filter_i$val)
-                if (use_values && (.emr_is_time_window(filter_i$time_shift) || !any(filter_i$time_shift != 0))) {
-                    return(filter_i$src)
-                }
-                vtrack <- .emr_vtrack.get(filter_i$src, adjust_logical = FALSE)
-                records <- .emr_vtrack_records(filter_i, vtrack)
-                vtrack[c("time_shift", "keepref")] <- records[c("time_shift", "keepref")]
-                if (!use_values) {
-                    vtrack[c("func", "params")] <- list(NULL, records$params)
-                }
-                name <- random_filter_name("tmp_vtrack_")
-                .naryn$EMR_VTRACKS[[name]] <- vtrack
-                name
-            })
-
-            # the records whose value is missing are extracted as another virtual track
-            nan_vtracks <- purrr::map2(vtrack_filters_to_extract, vtracks, ~ {
-                vtrack <- .emr_vtrack.get(.y, adjust_logical = FALSE)
-                if (is.null(emr_filter.info(.x)$val) && !is.null(records <- .emr_vtrack_nan_records(vtrack, stime, etime, env))) {
-                    vtrack[c("src", "filter", "logical")] <- list(list(records, FALSE), NULL, NULL)
-                    name <- paste0(.y, "_nan")
-                    .naryn$EMR_VTRACKS[[name]] <- vtrack
-                    name
-                }
-            })
-
             if (length(vtracks) > 0) {
-                vtrack_filters_result <- .extract_vtrack_filters(unique(c(vtracks, unlist(nan_vtracks))), iterator, keepref, stime, etime, env)
-                for (nan_vtrack in unlist(nan_vtracks)) {
-                    vtrack <- sub("_nan$", "", nan_vtrack)
-                    vals <- vtrack_filters_result[[vtrack]]
-                    vtrack_filters_result[[vtrack]] <- ifelse(is.na(vals), vtrack_filters_result[[nan_vtrack]], vals)
-                }
+                vtrack_filters_result <- .extract_vtrack_filters(vtracks, iterator, keepref, stime, etime, env)
             }
 
             # create new filters based on the extraction result
             purrr::walk2(vtrack_filters_to_extract, vtracks, ~ {
                 orig_filter <- emr_filter.info(.x)
-                use_values <- !is.null(orig_filter$val) # we use the values only if the original filter had values
-                time_shift <- if (use_values && .emr_is_time_window(orig_filter$time_shift)) orig_filter$time_shift
 
                 .create_named_filter(
                     filter = .x,
                     src = vtrack_filters_result %>% dplyr::select(id, time, ref, value = !!.y) %>% na.omit(),
-                    keepref = is.null(time_shift), # these are the points of the iterator itself
-                    time.shift = time_shift,
+                    time.shift = orig_filter$time_shift,
                     val = orig_filter$val,
+                    expiration = orig_filter$expiration,
                     operator = orig_filter$operator,
-                    use_values = use_values
+                    use_values = !is.null(orig_filter$val) # we use the values only if the original filter had values
                 )
             })
 
-            # the rest of the filters are applied on the source of the virtual track
+            # For the rest of the filters - translate the time shift and
+            # expiration virtual track paramters to filter paramters
             purrr::walk(other_vtrack_filters, ~ {
                 orig_filter <- emr_filter.info(.x)
                 vtrack <- emr_vtrack.info(orig_filter$src)
-                records <- .emr_vtrack_records(orig_filter, vtrack)
-                src <- vtrack$src
-                val <- records$params
-
-                if (is.character(src)) {
-                    val <- if (!is.null(val)) as.numeric(val)
-                } else {
-                    src <- src[[1]]
-                    if (!is.null(val)) {
-                        src <- src[.emr_float(src$value) %in% .emr_float(val), ]
-                    }
-                    src <- unique(src[, intersect(c("id", "time", if (records$keepref) "ref"), colnames(src)), drop = FALSE])
-                    val <- NULL
-                }
-
                 .create_named_filter(.x,
-                    src = src,
-                    keepref = records$keepref,
-                    time.shift = records$time_shift,
-                    val = val,
+                    src = vtrack$src,
+                    time.shift = orig_filter$time_shift,
                     expiration = orig_filter$expiration
                 )
             })
@@ -587,22 +465,9 @@ emr_filter.create_from_name <- function(filter) {
 #' If both 'val' and 'expiration' are not 'NULL' then only values from 'val'
 #' vector are checked both in time window and expiration window.
 #'
-#' When 'src' is a virtual track and 'val' is 'NULL', the filter selects the points
-#' at which the virtual track has at least one record: a record of its source that
-#' passes its 'params', 'filter', 'id.map' and 'keepref' within its time window. The
-#' function of the virtual track does not matter. With 'val' the filter selects the
-#' points by the value of the virtual track. In both cases 'time.shift' of the filter
-#' is added to the one of the virtual track. An explicit iterator is required if 'val' is
-#' used or if the virtual track has a 'filter' or an 'id.map'.
-#'
-#' When 'val' is used on a virtual track and 'time.shift' is a window of several hours,
-#' the virtual track is evaluated only at the points of the iterator between 'stime' and
-#' 'etime' of the query, and not at every hour: the filter passes if one of these points in
-#' its window has a value from 'val'.
-#'
 #' Note: 'time.shift' can be used only when 'keepref' is 'FALSE'.
-#' Note: \code{c()} is NULL in R, so \code{val=c()} creates
-#' a filter which returns all the values of \code{src}. Any other empty vector, such as \code{numeric(0)}, is an error.
+#' Note:  A zero length vector is interpreted by R as NULL, so \code{val=c()} would create
+#' a filter which returns all the values of \code{src}
 #'
 #' @param filter filter name. If NULL - a name would be generated automatically using \code{emr_filter.name}.
 #' @param src source (track name, virtual track name or id-time table). Can be a vector of track names.
@@ -623,7 +488,6 @@ emr_filter.create_from_name <- function(filter) {
 #' emr_extract("sparse_track", filter = "!f1 & f2")
 #' @export emr_filter.create
 emr_filter.create <- function(filter, src, keepref = FALSE, time.shift = NULL, val = NULL, expiration = NULL, operator = "=") {
-    .emr_check_not_empty(val, "val")
     .emr_filter.create(filter, src, keepref, time.shift, val, expiration, operator)
 }
 
@@ -705,7 +569,6 @@ emr_filter.create <- function(filter, src, keepref = FALSE, time.shift = NULL, v
     var <- list(src = src, time_shift = time.shift, keepref = keepref, val = val, expiration = expiration, logical = logical, operator = operator, vtrack = vtrack, use_values = use_values)
     if (!is.null(vtrack)) {
         .emr_call("emr_check_filter_attr_time_shift", time.shift, .emr_env())
-        .emr_should_extract_filter(filter, var, vtrack)
     }
     if (!is.null(logical)) {
         var <- .emr_filter_set_logical(var)
@@ -731,9 +594,6 @@ emr_filter.create <- function(filter, src, keepref = FALSE, time.shift = NULL, v
 #' Note: since inter-dependency exists between certain attributes, the
 #' correctness of the attributes as a whole can only be verified when the named
 #' filter is applied to a track expression.
-#'
-#' When 'src' is a virtual track 'time.shift' is added to the time shift of the
-#' virtual track.
 #'
 #' For more information about the valid attribute values please refer to the
 #' documentation of 'emr_filter.create'.
@@ -872,7 +732,6 @@ emr_filter.attr.val <- function(filter, val) {
     if (!is.null(val) && !is.numeric(val)) {
         stop("'val' parameter must be a numeric vector", call. = FALSE)
     }
-    .emr_check_not_empty(val, "val")
 
     if (is_logical_filter) {
         filter.var$logical["val"] <- list(val)

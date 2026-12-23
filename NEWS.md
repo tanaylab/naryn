@@ -31,7 +31,7 @@
 * `naryn` requires R 3.5.0 or later.
 * Waiting for another session that writes to the db can be interrupted, and on NFS it ends within a fraction of a second after the other session has finished. It could take up to a minute.
 * Only one of several sessions that create a logical track of the same name succeeds. **The track of the first one was overwritten by the others.**
-* `emr_track.import` and `emr_track.create` refuse the name of a logical track in every db, **also with `override = TRUE`**. With such a pair some functions used the logical track and others the physical one, so they returned different patients. In a db that has such a pair already, `emr_track.rm` and `emr_track.mv` apply to the logical track: rename it to be able to use both.
+* `emr_track.import` and `emr_track.create` refuse the name of a logical track in every db, unless `override = TRUE` and the db is not the global one. In a db that has such a pair of tracks, `emr_track.rm` and `emr_track.mv` apply to the logical track: rename it to be able to use both.
 * `emr_track.mv` of a logical track that fails leaves the track as it was. **The logical track was deleted**, for example if the new name was not valid.
 * `emr_track.mv` refuses to move a track that is the source of logical tracks out of the global db. **The logical tracks were deleted.** It also refuses to overwrite a track that is hidden by the track of another db.
 * `emr_track.rm` removes the logical tracks that depend on the track together with it, and fails if another session has created one in the meantime.
@@ -61,12 +61,8 @@
 * Logical tracks find values that a track cannot keep exactly. Tracks keep 4 byte floats, so a whole number above 16,777,216 can be rounded, for example 1110008970 to 1110008960. **A filter on a logical track of such a value selected nothing**, and `emr_track.ids`, `emr_track.unique`, `emr_track.info` and the coverage functions found no records.
 * With `keepref = TRUE`, a logical track that serves as the iterator returns only its own records. Records with other values were returned too, when their reference or that of another record at the same time was -1. `emr_track.info` counted them as well.
 * A record with reference -1 passes a filter with `keepref` at every reference, as documented. It was missed when the source of the filter had records with other references at the same time.
-* The `size` and `exists` functions of virtual tracks return 0, and not `NaN`, at points where the whole window of the virtual track is before time 0.
-* A filter without `val` on a virtual track selects the points at which the virtual track has at least one record: `params` and `keepref` of the virtual track are respected, and `time.shift` of the filter is always added to the one of the virtual track (also with `val`), even when they are equal. **Such filters can now select other points than before.**
-* Filters on virtual tracks use `id.map`, and use and keep `keepref`. A filter on a virtual track with an `id.map` needs an explicit iterator now; before, the map was ignored. Fixed combinations of virtual tracks with filters and `time.shift`.
-* `emr_filter.create` refuses `expiration` on a virtual track when it cannot work, instead of failing when the filter is used.
+* A filter on a virtual track keeps its `keepref`. It was lost after the first query.
 * Fixed `emr_filter.attr.val` and `emr_filter.attr.src` on logical tracks: a new `val` was ignored, and an alias of a track selected nothing. Fixed `operator` on logical tracks with values.
-* An empty vector such as `numeric(0)` in `val` of a filter or in `params` of a virtual track is an error. **It selected all the records of a physical track**, and none of a logical track with values. `NULL` and `c()` still mean all the values.
 * `emr_filter.create` passes `operator` on when `src` is a vector. An operator other than "=" requires a single `val`, also on categorical tracks.
 * Fixed `emr_vtrack.attr.id.map`, which had no effect, and `emr_vtrack.attr.params` and `emr_vtrack.attr.src` on logical tracks. `emr_vtrack.attr.params` refuses `NA` together with other values, as `emr_vtrack.create` does.
 * The functions that set attributes of filters and virtual tracks accept `NULL` where the create functions do, and `emr_filter.attr.src` accepts a virtual track.
@@ -79,11 +75,10 @@
 * Fixed `emr_ids_coverage` when `ids` is the name of a logical track and there is no filter or time scope: it failed with "Track does not exist".
 * `emr_ids_coverage` and `emr_ids_vals_coverage` find a data frame of the calling function that is used in `filter` also for logical tracks and for filters on virtual tracks.
 * Fixed `emr_char2time`. **Its results change** in two cases: the hours of all the times were lost if one of the strings had no hour, as the strings of midnight that `emr_time2char(show_hour = TRUE)` returns, and an hour that is skipped by daylight saving time in the time zone of the session came back an hour late. The results no longer depend on the time zone of the session.
-* `emr_char2time` accepts times such as `2016-09-02T07:00:00` and `2016-09-02 07`, and refuses any other text after the date or the time, such as PM or a time zone. **The hour was silently lost: these times became midnight, and 7 PM became 7 AM.**
+* `emr_char2time` reads the hour of times such as `2016-09-02T07:00:00` and `2016-09-02 07`. **The hour was silently lost: these times became midnight.**
 * `emr_time2char(show_hour = TRUE)` writes the hour of midnight too, as its help page says.
 * `emr_posix2time` and `emr_char2time` return `NA` for missing values. They were an error.
 * `emr_db.connect` with an empty vector is an error. It read invalid memory before.
-* `emr_monthly_iterator` and `emr_yearly_iterator` do not return a time after `etime`. **Before, the hour of `etime` was ignored, so the last point could be later on the same day.**
 * `emr_annotate` returns all the matching pairs of rows, as its help page says. **Its results change when references of -1 meet other references at the same id and time, or when rows are repeated:** rows of `NA` were added after matching ones, and matching rows were missed.
 * Fixed the error messages about an expression that does not produce a logical or a numeric result, which were swapped.
 * Setting or removing an entry no longer rounds the numbers of the other entries to 7 digits. They are read back as they were.
@@ -106,13 +101,7 @@
 * A `filter` which is not a string with an expression is refused by all the queries. An empty one crashed the session.
 * `emr_filter.create` refuses `val` which is not numeric also on logical tracks.
 * Fixed filters on virtual tracks with a long `filter`.
-* **Tracks which select different records of the same physical track cannot be used together without an iterator**, such as two logical tracks with different values, or a logical track with values and its source, also through virtual tracks. Such calls are now an error. Before, the records of the first track were used: if it was the logical track, the records of the others were missing. Calls in which the first track has all the records, such as the physical track followed by the logical one, worked and need an iterator now, so that the result does not depend on the order.
-* A filter on a virtual track with another `time.shift` no longer needs an explicit `iterator`.
-* Fixed filters on virtual tracks over a data frame, and on virtual tracks whose own `filter` is a data frame in the environment of the caller.
-* Fixed filters with `val` on a virtual track with a `filter`, when the function is `exists` or `size` and `val` includes 0.
-* Fixed filters on a virtual track with a `filter` and an `id.map` with time shifts: records outside of `stime` and `etime` of the query were lost.
-* Filters without `val` count records whose value is `NaN` also when the virtual track has a `filter` or an `id.map`.
-* A filter with `val` and a single `time.shift` on a virtual track looks at the shifted hour also when it is not a point of the iterator, as a filter on a track does. **Such filters can now select more points than before.** With a window of several hours only the points of the iterator are looked at, and the help page says so.
+* Fixed filters on virtual tracks whose own `filter` is a data frame in the environment of the caller.
 * Fixed `emr_track.create` with a filter of several terms on a logical track with values: the filter was evaluated as R code, which was an error or a crash.
 * `emr_track.import` and `emr_track.addto` refuse an invalid last line which has no new line at its end. **It was silently ignored before.**
 * `emr_ids_vals_coverage` ignores the missing values of a categorical track. **Another value was missing from the result**, and the session could crash.
@@ -120,12 +109,9 @@
 * Missing values in the breaks of `emr_dist` and `emr_cor` are an error. **Infinite breaks give the right counts**: `emr_dist` with breaks such as `c(-Inf, 0, Inf)` or `c(0, Inf)` put the values in a wrong bin or in none.
 * `emr_summary`, `emr_cor` and the functions `lm.slope` and `lm.intercept` of virtual tracks no longer lose precision when the values are much larger than their standard deviation. `emr_summary("track + 1e9")` returned a standard deviation of `NaN`.
 * Fixed `!filter` as a part of a filter with `|`, such as `f1 | !f2`. **It could select points that pass neither side**, after the last point that the negated filter excludes.
-* With `keepref = TRUE`, the value of a record whose reference is -1 is used at every reference, as the documentation of virtual tracks says and as filters do. **It was missing at all references other than -1.** A track that serves as the iterator returns the value of each of its own records, also if records with and without a reference are at the same hour. **The value of the record without a reference was replaced by the average of all of them** (-1 if the track is categorical). The same goes for logical tracks and for virtual tracks with `keepref = TRUE` whose source is that track.
 * Fixed a data frame of time intervals (`stime`, `etime`), such as the results of `emr_yearly_iterator` and `emr_monthly_iterator`, used as a filter or together with one. **The points of all the ids but the first ones were missing**, or selected if the filter was negated.
 * Fixed a data frame of id-time intervals used as a filter or together with one: points outside of `stime` and `etime` were returned when none of the intervals overlaps them, and with a subset of ids a negated filter could return points of an id that it excludes.
 * `emr_filter.create` accepts `expiration` when none of the requested values is in the logical track. The filter selects nothing.
-* Fixed filters on a virtual track whose own `filter` includes a negated filter with `keepref`: points with several references were lost.
-* The defaults of the options `emr_min.processes` and `emr_max.processes` are at most 32. On computers with more than 40 cores long queries used more processes, which made them slower.
 * `emr_posix2time` and `emr_char2time` have a clear error for numbers and other values that are not dates.
 * `min.val`, `max.val` and `num.unique.vals` of `emr_track.info` on a logical track use the values of its own records. They could be -1 when a record with reference -1 had another record at the same time.
 * `emr_ids_coverage` and `emr_ids_vals_coverage` go only over the own records of a logical track. **They could count ids whose records have other values, or miss ids**, when there were records with reference -1.

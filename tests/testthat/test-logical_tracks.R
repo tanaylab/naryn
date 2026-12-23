@@ -2129,43 +2129,6 @@ test_that("a logical track is read-only when its source is", {
     expect_false(emr_track.readonly("p1"))
 })
 
-test_that("tracks which select different records cannot be used together without an iterator", {
-    withr::defer(clean_logical_tracks())
-    emr_filter.clear()
-    emr_vtrack.clear()
-    emr_track.logical.create(
-        c("la", "la2", "lb", "lall", "lall2"), rep("ph1", 5),
-        list(c(15, 16), c(16, 15), c(16, 17), NULL, NULL)
-    )
-    emr_vtrack.create("va", "la")
-    emr_vtrack.create("va_params", "la", params = 15)
-    emr_vtrack.create("vb", "lb")
-    emr_vtrack.create("vall", "ph1", time.shift = 1)
-
-    msg <- "Unable to implicitly set iterator policy.*select different records.*iterator"
-    for (exprs in list(c("la", "lb"), c("lb", "la"), c("va", "vb"), "ifelse(is.na(la), lb, la)", c("la", "ph1"), c("ph1", "la"), c("lall", "la"), c("vall", "va"))) {
-        expect_error(emr_extract(exprs), msg)
-        expect_equal(nrow(emr_extract(exprs, iterator = "ph1", keepref = TRUE)), emr_track.info("ph1")$num.vals)
-    }
-    expr <- "ifelse(is.na(la), lb, la)"
-    expect_error(emr_screen(paste(expr, "> 0")), msg)
-    expect_error(emr_summary(expr), msg)
-    expect_error(emr_quantiles(expr), msg)
-    expect_error(emr_dist("la", c(14, 15, 16), "lb", c(14, 15, 16)), msg)
-    expect_error(emr_cor("la", c(14, 15, 16), cor.exprs = "lb"), msg)
-    expect_error(emr_track.create("l1", "global", categorical = FALSE, expr = expr), msg)
-    expect_equal(emr_filter.ls(), character(0))
-
-    a <- emr_extract("la", names = "v")
-    for (exprs in list(c("la", "la"), c("la", "va"), c("va", "va_params"), c("la", "la2"))) {
-        expect_equal(emr_extract(exprs, names = c("v", "v2"))[, colnames(a)], a)
-    }
-    a <- emr_extract("ph1", names = "v")
-    for (exprs in list(c("ph1", "lall"), c("lall", "ph1"), c("lall", "lall2"), c("ph1", "vall"))) {
-        expect_equal(emr_extract(exprs, names = c("v", "v2"))[, 1:3], a[, 1:3])
-    }
-})
-
 test_that("emr_track.create works with an expression of several filters on a logical track", {
     withr::defer(clean_logical_tracks())
     withr::defer(emr_filter.clear())

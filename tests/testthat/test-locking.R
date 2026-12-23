@@ -991,8 +991,6 @@ test_that("a name that is in use is not given to another track", {
     expect_error(import_track("l", override = TRUE), "already exists as a logical track")
     expect_error(emr_track.create("l", "global", FALSE, "ta", override = TRUE), "already exists as a logical track")
     expect_error(import_track("l", space = dbs[2]), "already exists as a logical track")
-    expect_error(import_track("l", space = dbs[2], override = TRUE), "already exists as a logical track")
-    expect_error(emr_track.create("l", dbs[2], FALSE, "ta", override = TRUE), "already exists as a logical track")
     expect_error(emr_track.mv("tb", "l"), "already exists")
     expect_equal(emr_track.logical.info("l")$source, "ta")
     expect_false(file.exists(file.path(dbs[2], "l.nrtrack")))
@@ -1317,7 +1315,6 @@ test_that("tracks are created, moved and removed when the global db cannot be wr
         set_mode("555", "555")
         import_track("t", 1:3, space = dbs[2])
         import_track("ta", 1:3, space = dbs[2], override = TRUE)
-        expect_error(import_track("l", 1:3, space = dbs[2], override = TRUE), "already exists as a logical track")
         emr_track.addto("t", data.frame(id = 4, time = 1, value = 4))
         emr_track.mv("t", "t2")
         expect_equal(emr_extract("t2")$t2, 1:4)
@@ -1381,7 +1378,6 @@ test_that("a physical and a logical track of the same name are not created at th
     lock <- lock_file(file.path(dbs[2], ".naryn"))
     jobs <- list(
         in_background(import_track("dx1", 1:3, space = dbs[2])),
-        in_background(import_track("dx2", 1:3, space = dbs[2], override = TRUE)),
         in_background(emr_track.mv("tb", "dx3"))
     )
     Sys.sleep(1)
