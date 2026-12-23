@@ -214,15 +214,28 @@
             # create new filters based on the extraction result
             purrr::walk2(vtrack_filters_to_extract, vtracks, ~ {
                 orig_filter <- emr_filter.info(.x)
+                val <- orig_filter$val
+                points <- vtrack_filters_result %>%
+                    dplyr::select(id, time, ref, value = !!.y) %>%
+                    na.omit()
+
+                # the new filter has no keepref, so its points cannot differ only by reference
+                if (anyDuplicated(points[c("id", "time")]) && (is.null(val) || orig_filter$operator == "=" || length(val) == 1)) {
+                    if (!is.null(val)) {
+                        compare <- match.fun(if (orig_filter$operator == "=") "%in%" else orig_filter$operator)
+                        points <- points[compare(.emr_float(points$value), .emr_float(val)), ]
+                    }
+                    points <- dplyr::distinct(points, id, time, .keep_all = TRUE)
+                }
 
                 .create_named_filter(
                     filter = .x,
-                    src = vtrack_filters_result %>% dplyr::select(id, time, ref, value = !!.y) %>% na.omit(),
+                    src = points,
                     time.shift = orig_filter$time_shift,
-                    val = orig_filter$val,
+                    val = val,
                     expiration = orig_filter$expiration,
                     operator = orig_filter$operator,
-                    use_values = !is.null(orig_filter$val) # we use the values only if the original filter had values
+                    use_values = !is.null(val) # we use the values only if the original filter had values
                 )
             })
 

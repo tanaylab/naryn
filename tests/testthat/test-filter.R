@@ -1674,3 +1674,20 @@ test_that("a record without a reference passes a filter with keepref at every re
     expect_setequal(passed("f_ref"), c(paste(1, c(0:3, -1)), paste(2, c(0:3, -1)), "3 1", "3 3", "3 -1"))
     expect_setequal(passed("!f_ref"), c("3 0", "3 2"))
 })
+
+test_that("filter on a virtual track with a filter accepts records that differ only by reference", {
+    load_vtrack_filter_db()
+    id <- emr_track.ids("t_all")$id[1]
+    emr_track.import("t_ref", space = "global", categorical = TRUE, src = data.frame(id = id, time = c(1, 1, 2), ref = c(0, 1, 0), value = c(1, 2, 3)))
+    emr_filter.create("not_three", "t_ref", keepref = TRUE, val = 3)
+    emr_vtrack.create("vt", "t_ref", keepref = TRUE, filter = "!not_three")
+    times <- function(...) {
+        emr_filter.create("f", "vt", ...)
+        emr_extract("t_ref", iterator = "t_ref", keepref = TRUE, filter = "f")$time
+    }
+    expect_equal(times(), c(1, 1))
+    expect_equal(times(keepref = TRUE), c(1, 1))
+    expect_equal(times(val = 2), c(1, 1))
+    expect_equal(times(val = 1, operator = ">"), c(1, 1))
+    expect_equal(times(val = 5), numeric(0))
+})

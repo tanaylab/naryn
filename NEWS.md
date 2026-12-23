@@ -62,6 +62,7 @@
 * With `keepref = TRUE`, a logical track that serves as the iterator returns only its own records. Records with other values were returned too, when their reference or that of another record at the same time was -1. `emr_track.info` counted them as well.
 * A record with reference -1 passes a filter with `keepref` at every reference, as documented. It was missed when the source of the filter had records with other references at the same time.
 * A filter on a virtual track keeps its `keepref`. It was lost after the first query.
+* A filter on a virtual track that has a `filter` of its own accepts records that differ only by reference. They were an error.
 * Fixed `emr_filter.attr.val` and `emr_filter.attr.src` on logical tracks: a new `val` was ignored, and an alias of a track selected nothing. Fixed `operator` on logical tracks with values.
 * `emr_filter.create` passes `operator` on when `src` is a vector. An operator other than "=" requires a single `val`, also on categorical tracks.
 * Fixed `emr_vtrack.attr.id.map`, which had no effect, and `emr_vtrack.attr.params` and `emr_vtrack.attr.src` on logical tracks. `emr_vtrack.attr.params` refuses `NA` together with other values, as `emr_vtrack.create` does.
