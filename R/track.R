@@ -25,7 +25,7 @@
         if (length(attrs)) {
             attrs_table <- .emr_call("emr_get_tracks_attrs", tracks, attrs, .emr_env())
             for (i in 1:length(attrs)) {
-                tracks <- with(attrs_table, attrs_table[attr == attrs[i] & grepl(patterns[i], value), ])$track
+                tracks <- with(attrs_table, attrs_table[attr == attrs[i] & grepl(patterns[i], value, ignore.case = ignore.case, perl = perl, fixed = fixed, useBytes = useBytes), ])$track
                 attrs_table <- attrs_table[attrs_table$track %in% tracks, ]
                 if (!nrow(attrs_table)) {
                     return(character(0))

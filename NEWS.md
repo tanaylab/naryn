@@ -58,6 +58,7 @@
 * Queries on logical tracks with values no longer leave filters in `emr_filter.ls`.
 * `emr_track.addto` works on logical tracks without values.
 * `emr_track.readonly` returns `TRUE` for a logical track whose source is read-only, as documented. `emr_track.addto`, `emr_track.mv`, `emr_track.rm`, `emr_track.var.set` and `emr_track.var.rm` refuse such a logical track.
+* `emr_track.ls` uses `ignore.case`, `perl`, `fixed` and `useBytes` also for attributes.
 
 # naryn 2.7.5
 
