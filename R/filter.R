@@ -10,9 +10,15 @@
 #' @keywords internal
 #' @export
 .emr_filter <- function(filter) {
+    .emr_check_filter_expr(filter)
     eval(parse(text = sprintf("substitute(%s)", filter)))
 }
 
+.emr_check_filter_expr <- function(filter) {
+    if (!is.null(filter) && !is.symbol(filter) && (!is.character(filter) || length(filter) != 1 || is.na(filter) || !nzchar(trimws(filter)))) {
+        stop("'filter' must be a string with a filter expression", call. = FALSE)
+    }
+}
 
 .emr_filter.get <- function(filterstr) {
     if (!emr_filter.exists(filterstr)) {
@@ -76,8 +82,9 @@
 
 .emr_parse_exprs <- function(expr) {
     res <- c()
+    .emr_check_filter_expr(expr)
 
-    if (!is.null(expr) && expr != "") {
+    if (!is.null(expr)) {
         res <- all.vars(as.list(parse(text = expr))[[1]])
     }
     return(res)
@@ -98,7 +105,7 @@
                 is.character(iterator) &&
                 is.character(emr_vtrack.info(.x)$src) &&
                 iterator == emr_vtrack.info(.x)$src) %>%
-        purrr::map_chr(~ deparse(emr_vtrack.info(.x)$filter))
+        purrr::map_chr(~ paste(deparse(emr_vtrack.info(.x)$filter), collapse = " "))
 
     if (length(vtrack_filters) == length(vtracks)) {
         extract_filter <- paste(glue::glue("({vtrack_filters})"), collapse = " | ")
@@ -552,6 +559,11 @@ emr_filter.create <- function(filter, src, keepref = FALSE, time.shift = NULL, v
 
     if (is.character(src) && emr_track.logical.exists(src)) {
         logical <- list(src = src, val = val, operator = operator)
+    }
+
+    # the C++ code sees only the values which the logical track has
+    if (!is.null(logical) && !is.null(val) && !is.numeric(val)) {
+        stop(sprintf("Filter %s: 'val' must be a numeric vector", filter), call. = FALSE)
     }
 
     vtrack <- NULL

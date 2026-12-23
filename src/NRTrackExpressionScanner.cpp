@@ -517,20 +517,18 @@ void NRTrackExprScanner::create_expr_iterator(SEXP rtrack_exprs, SEXP rstime, SE
 SEXP NRTrackExprScanner::create_logical_track_filter(SEXP riterator, SEXP filter) const {
     SEXP e;
 
+    if (Rf_isSymbol(filter))
+        rprotect(filter = Rf_ScalarString(PRINTNAME(filter)));
+
     if (filter == R_NilValue){
-        PROTECT(e = Rf_lang2(Rf_install(".create_logical_track_filter"), riterator));
+        rprotect(e = Rf_lang2(Rf_install(".create_logical_track_filter"), riterator));
     } else {
-        PROTECT(e = Rf_lang3(Rf_install(".create_logical_track_filter"), riterator, filter));
+        rprotect(e = Rf_lang3(Rf_install(".create_logical_track_filter"), riterator, filter));
     }
 
-    SEXP res = R_tryEval(e, g_naryn->env(), NULL);
-    UNPROTECT(1);
-
-    PROTECT(e = Rf_lang2(Rf_install(".emr_filter"), e));
-    res = R_tryEval(e, g_naryn->env(), NULL);
-    UNPROTECT(1);
-
-    return (res);
+    SEXP res = eval_in_R(e, g_naryn->env());
+    rprotect(e = Rf_lang2(Rf_install(".emr_filter"), res));
+    return eval_in_R(e, g_naryn->env());
 }
 
 void NRTrackExprScanner::create_expr_iterator(IteratorWithFilter *itr, SEXP riterator, bool keepref, const NRTrackExpressionVars &vars,

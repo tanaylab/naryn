@@ -62,6 +62,9 @@
 * `emr_track.import` and `emr_track.addto` refuse ids, times and references which are out of range, missing or not whole numbers, with the line of the file or the row of the data frame. They were cut to 32 bits or rounded down. The same holds for data frames used as the source of a virtual track.
 * Automatic names of filters and virtual tracks are exact: numbers were rounded to 4 digits and could lose the minus sign, so that a filter could silently replace another one. **Names of such numbers change**, all the others stay the same.
 * `emr_vtrack.create_from_name` keeps `params = NA`.
+* A `filter` which is not a string with an expression is refused by all the queries. An empty one crashed the session.
+* `emr_filter.create` refuses `val` which is not numeric also on logical tracks.
+* Fixed filters on virtual tracks with a long `filter`.
 
 # naryn 2.7.5
 

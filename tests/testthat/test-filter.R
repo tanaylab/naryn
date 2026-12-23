@@ -1631,3 +1631,54 @@ test_that("names of filters are exact and are read back", {
     expect_error(emr_filter.create_from_name("f1"), "using emr_filter.name")
     expect_error(emr_filter.create_from_name("f_ph1.krF.vals_a"), "using emr_filter.name")
 })
+
+test_that("filter which is not a string with an expression is refused", {
+    emr_filter.clear()
+    emr_vtrack.clear()
+    withr::defer(clean_logical_tracks())
+    emr_track.logical.create("l1", "ph1", c(15, 16))
+    ids <- emr_track.ids("ph1")
+    msg <- "'filter' must be a string"
+    # an empty filter crashed the session
+    for (filter in list(5, TRUE, NA, NA_character_, c("track0", "track1"), character(0), list("track0"), data.frame(id = 1), "", " ")) {
+        for (track in c("track0", "l1")) {
+            expect_error(emr_extract(track, filter = filter), msg)
+            expect_error(emr_screen(paste(track, "> 0"), filter = filter), msg)
+            expect_error(emr_summary(track, filter = filter), msg)
+            expect_error(emr_quantiles(track, filter = filter), msg)
+            expect_error(emr_dist(track, c(0, 100), filter = filter), msg)
+            expect_error(emr_cor(track, c(0, 100), cor.exprs = track, filter = filter), msg)
+            expect_error(emr_track.create("temp_track", "global", categorical = FALSE, expr = track, filter = filter), msg)
+            expect_error(emr_vtrack.create("vt", track, filter = filter), msg)
+        }
+        expect_error(emr_ids_coverage(ids, "l1", filter = filter), msg)
+        expect_error(emr_ids_vals_coverage(ids, "l1", filter = filter), msg)
+    }
+    emr_vtrack.create("vt", "track0")
+    expect_error(emr_vtrack.attr.filter("vt", 5), msg)
+
+    # a name works also on a logical track
+    expect_equal(emr_extract("l1", filter = quote(ph1)), emr_extract("l1", filter = "ph1"))
+    expect_error(emr_extract("l1", filter = "ph1 &"))
+    expect_gt(nrow(emr_extract("ph1")), 0)
+})
+
+test_that("val of a filter on a logical track must be numeric", {
+    emr_filter.clear()
+    withr::defer(clean_logical_tracks())
+    emr_track.logical.create(c("l1", "l2"), c("ph1", "ph1"), list(c(15, 16), NULL))
+    for (src in c("ph1", "l1", "l2")) {
+        expect_error(emr_filter.create("f1", src, val = "a"), "Filter f1: 'val' must be a numeric vector")
+        expect_error(emr_filter.create("f1", src, val = TRUE), "Filter f1: 'val' must be a numeric vector")
+    }
+    expect_false(emr_filter.exists("f1"))
+})
+
+test_that("filter on a virtual track with a long filter works", {
+    load_vtrack_filter_db()
+    fnames <- paste0("filter_with_a_long_name_", 1:12)
+    for (fname in fnames) emr_filter.create(fname, "t_some")
+    emr_vtrack.create("vt", "t_all", filter = paste(fnames, collapse = " | "))
+    emr_filter.create("f", "vt")
+    expect_equal(filter_points("f", "t_all"), filter_points("t_some", "t_all"))
+})
