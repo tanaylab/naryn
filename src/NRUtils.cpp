@@ -34,44 +34,22 @@ SEXP C_emr_annotate(SEXP _x, SEXP _y, SEXP _envir)
                 verror("\"y\" is not sorted");
         }
 
-        // count the number of matches
-        auto ix = xpoints.begin();
-        auto iy = ypoints.begin();
+        auto iblock = ypoints.begin();   // the first row of y at the id and the time of the current row of x
 
-        while (ix < xpoints.end() && iy < ypoints.end()) {
-            while (ix < xpoints.end() && *ix < *iy && !ix->match(*iy)) {
-                if (x2y.empty() || (unsigned)x2y.back().first != ix - xpoints.begin())
-                    x2y.push_back({ix - xpoints.begin(), -1});     // no match for x: x -> -1
-                ++ix;
-            }
+        for (auto ix = xpoints.begin(); ix < xpoints.end(); ++ix) {
+            while (iblock < ypoints.end() && (iblock->id < ix->id || (iblock->id == ix->id && iblock->timestamp.hour() < ix->timestamp.hour())))
+                ++iblock;
 
-            if (ix >= xpoints.end())
-                break;
-
-            while (iy < ypoints.end() && *iy < *ix && !ix->match(*iy))
-                ++iy;
-
-            if (iy >= ypoints.end())
-                break;
-
-            if (ix->match(*iy)) {
-                x2y.push_back({ix - xpoints.begin(), iy - ypoints.begin()});   // there is match: x -> y
-
-                if (ix->timestamp.refcount() == EMRTimeStamp::NA_REFCOUNT && iy->timestamp.refcount() == EMRTimeStamp::NA_REFCOUNT) {
-                    ++ix;
-                    ++iy;
-                } else {
-                    if (ix->timestamp.refcount() != EMRTimeStamp::NA_REFCOUNT)
-                        ++ix;
-                    if (iy->timestamp.refcount() != EMRTimeStamp::NA_REFCOUNT)
-                        ++iy;
+            bool matched = false;
+            for (auto iy = iblock; iy < ypoints.end() && iy->id == ix->id && iy->timestamp.hour() == ix->timestamp.hour(); ++iy) {
+                if (ix->match(*iy)) {
+                    x2y.push_back({ix - xpoints.begin(), iy - ypoints.begin()});   // there is match: x -> y
+                    matched = true;
                 }
             }
-        }
 
-        while (ix < xpoints.end()) {
-            x2y.push_back({ix - xpoints.begin(), -1});     // no match for x: x -> -1
-            ++ix;
+            if (!matched)
+                x2y.push_back({ix - xpoints.begin(), -1});     // no match for x: x -> -1
         }
 
         // pack the answer

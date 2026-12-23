@@ -185,3 +185,42 @@ test_that("name inference works", {
     b <- emr_extract("track1^3", keepref = TRUE, iterator = "track1", names = "track1")
     expect_equal(a, b, ignore_attr = TRUE)
 })
+
+test_that("emr_annotate matches every pair of rows with the same reference or a reference of -1", {
+    # the definition from the help page
+    annotate <- function(x, y) {
+        purrr::map_dfr(seq_len(nrow(x)), function(i) {
+            rows <- which(y$id == x$id[i] & y$time == x$time[i] & (y$ref == x$ref[i] | y$ref == -1 | x$ref[i] == -1))
+            if (length(rows) == 0) {
+                rows <- NA_integer_
+            }
+            data.frame(x[rep(i, length(rows)), ], y = y$y[rows], row.names = NULL)
+        })
+    }
+    points <- function(refs, col) {
+        df <- purrr::imap_dfr(refs, ~ data.frame(id = rep(3, length(.x)), time = rep(.y, length(.x)), ref = .x))
+        df[[col]] <- seq_len(nrow(df))
+        df
+    }
+
+    # -1 is sorted after the other references
+    refs <- list(0, 1, -1, c(0, 1), c(0, -1), c(0, 1, -1), c(0, 0), c(-1, -1), c(0, 2, -1, -1), numeric(0))
+    pairs <- expand.grid(x = seq_along(refs), y = seq_along(refs))
+    for (i in seq_len(nrow(pairs))) {
+        x <- points(refs[pairs$x[i]], "x")
+        y <- points(refs[pairs$y[i]], "y")
+        if (nrow(x) > 0) {
+            expect_equal(emr_annotate(x, y), annotate(x, y), info = paste(pairs$x[i], pairs$y[i]))
+        }
+    }
+
+    # all the combinations, each at its own time
+    x <- points(refs[pairs$x], "x")
+    y <- points(refs[pairs$y], "y")
+    expect_equal(emr_annotate(x, y), annotate(x, y))
+})
+
+test_that("emr_annotate without a reference column adds no rows of NA", {
+    res <- emr_annotate(data.frame(id = 3, time = 5), data.frame(id = 3, time = 5, ref = 0:1, v = 7:8))
+    expect_equal(res, data.frame(id = 3, time = 5, v = 7:8))
+})
