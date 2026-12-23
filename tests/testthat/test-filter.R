@@ -1607,3 +1607,27 @@ test_that("filter with expiration uses the time.shift of the virtual track", {
 
     expect_error(emr_filter.create("f3", "vt", expiration = 1, keepref = TRUE), "'expiration' cannot be used")
 })
+
+test_that("names of filters are exact and are read back", {
+    emr_filter.clear()
+    # names which did not lose anything stay as they are
+    expect_equal(emr_filter.name("ph1", val = c(5, 0.5, 100000, -3, 12345678)), "f_ph1.krF.vals_minus3_0.5_100000_12345678_5")
+    expect_equal(emr_filter.name("ph1", time.shift = c(-262800, 0), expiration = 8760), "f_ph1.krF.ts_minus262800_0.exp_8760")
+
+    vals <- c(99999, 100000, -99999, 99995, 1.23456, 1.235, 0.1 + 0.2, 0.3, 1e-10 + 1, -123456.789)
+    names <- purrr::map_chr(vals, ~ emr_filter.create(NULL, "ph1", val = .x))
+    expect_equal(anyDuplicated(names), 0)
+    expect_equal(names[1:5], paste0("f_ph1.krF.vals_", c("99999", "100000", "minus99999", "99995", "1.23456")))
+    for (name in names) emr_filter.create_from_name(name)
+    expect_identical(purrr::map_dbl(names, emr_filter.attr.val), vals)
+
+    name <- emr_filter.name("ph1", time.shift = c(-99999, 0), expiration = 99999)
+    expect_equal(name, "f_ph1.krF.ts_minus99999_0.exp_99999")
+    emr_filter.create_from_name(name)
+    expect_equal(emr_filter.attr.time.shift(name), c(-99999, 0))
+    expect_equal(emr_filter.attr.expiration(name), 99999)
+
+    expect_error(emr_filter.name("ph1", time.shift = 1:3), "cannot parse time.shift argument$")
+    expect_error(emr_filter.create_from_name("f1"), "using emr_filter.name")
+    expect_error(emr_filter.create_from_name("f_ph1.krF.vals_a"), "using emr_filter.name")
+})

@@ -192,7 +192,7 @@ emr_vtrack.create_from_name <- function(vtrack_name) {
     }
 
     # params
-    parsed_str <- stringr::str_match(vtrack_name, "\\.func_.*params_((?:minus|[0-9._])+)\\.kr[TF]")
+    parsed_str <- stringr::str_match(vtrack_name, "\\.func_.*params_((?:minus|[0-9._])+|NA|NaN)\\.kr[TF]")
     if (is.na(parsed_str[, 2])) {
         params_list <- NULL
     } else {
@@ -217,7 +217,7 @@ emr_vtrack.create_from_name <- function(vtrack_name) {
         time_shift <- gsub("minus", "-", time_shift)
         time_shift <- as.numeric(time_shift)
         if (any(is.na(time_shift))) {
-            stop("Couldn't parse time.shift. Did you create the name using emr_track.name?", call. = FALSE)
+            stop("Couldn't parse time.shift. Did you create the name using emr_vtrack.name?", call. = FALSE)
         }
     }
 

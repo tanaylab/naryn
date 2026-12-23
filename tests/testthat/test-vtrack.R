@@ -836,3 +836,24 @@ test_that("emr_vtrack.name generates the correct name for a virtual track", {
     # Test with non-NULL id.map
     expect_error(emr_vtrack.name(src = "test_src", func = "test_func", params = c(1, 2), keepref = FALSE, time.shift = NULL, id.map = list(id1 = c(1, 2)), filter = NULL), "Cannot generate automatic virtual track name when id.map is not NULL")
 })
+
+test_that("names of virtual tracks are exact and are read back", {
+    emr_vtrack.clear()
+    expect_equal(emr_vtrack.name("ph1", params = c(99999, 1.23456)), "vt_ph1.func_params_1.23456_99999.krF")
+    expect_equal(emr_vtrack.name("ph1", time.shift = c(-99999, 0)), "vt_ph1.func_params_.krF.ts_minus99999_0")
+
+    name <- emr_vtrack.name("ph1", params = c(99999, -99999), time.shift = c(-99999, 99995))
+    emr_vtrack.create_from_name(name)
+    expect_setequal(emr_vtrack.attr.params(name), c(99999, -99999))
+    expect_equal(emr_vtrack.attr.time.shift(name), c(-99999, 99995))
+
+    # NA selects nothing
+    for (na in list(NA, NA_real_, NaN)) {
+        name <- emr_vtrack.name("ph1", params = na)
+        expect_silent(emr_vtrack.create_from_name(name))
+        expect_true(is.na(emr_vtrack.attr.params(name)))
+        expect_true(all(is.na(emr_extract(name, iterator = "ph1", names = "v")$v)))
+    }
+
+    expect_error(emr_vtrack.create_from_name("vt_ph1.func_params_.krF.ts_1_minus_2"), "emr_vtrack.name")
+})

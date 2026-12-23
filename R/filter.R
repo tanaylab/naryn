@@ -349,7 +349,7 @@ emr_filter.create_from_name <- function(filter) {
     parsed_str <- stringr::str_match(filter, glue::glue("{parsed_str[, 1]}([TF])"))
     keepref <- as.logical(parsed_str[, 2])
     if (is.na(keepref)) {
-        stop("Couldn't find keepref. Did you create the name using emr_track.name?", call. = FALSE)
+        stop("Couldn't find keepref. Did you create the name using emr_filter.name?", call. = FALSE)
     }
 
     # vals
@@ -373,7 +373,7 @@ emr_filter.create_from_name <- function(filter) {
         val <- gsub("minus", "-", val)
         val <- as.numeric(val)
         if (any(is.na(val))) {
-            stop("Couldn't parse values. Did you create the name using emr_track.name?", call. = FALSE)
+            stop("Couldn't parse values. Did you create the name using emr_filter.name?", call. = FALSE)
         }
     }
 
@@ -410,7 +410,7 @@ emr_filter.create_from_name <- function(filter) {
         expiration <- gsub("minus", "-", expiration)
         expiration <- as.numeric(expiration)
         if (any(is.na(expiration))) {
-            stop("Couldn't parse expiration. Did you create the name using emr_track.name?", call. = FALSE)
+            stop("Couldn't parse expiration. Did you create the name using emr_filter.name?", call. = FALSE)
         }
     }
 
@@ -424,7 +424,7 @@ emr_filter.create_from_name <- function(filter) {
         operator <- .str_to_operator(operator)
 
         if (any(is.na(operator))) {
-            stop("Couldn't parse operator. Did you create the name using emr_track.name?", call. = FALSE)
+            stop("Couldn't parse operator. Did you create the name using emr_filter.name?", call. = FALSE)
         }
     }
 

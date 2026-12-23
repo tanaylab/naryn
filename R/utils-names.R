@@ -10,9 +10,26 @@ get_keepref_str <- function(keepref) {
     }
 }
 
+# Converts numbers to strings which are read back as the same numbers, without scientific notation
+number_to_str <- function(x) {
+    if (all(is.na(x))) {
+        x <- as.numeric(x)
+    }
+    str <- formatC(x, format = "fg")
+    # formatC rounds to 4 digits and can lose the minus sign
+    for (i in which(is.finite(x))) {
+        for (digits in c(15, 17)) {
+            if (as.numeric(str[i]) != x[i]) {
+                str[i] <- format(x[i], digits = digits, scientific = FALSE)
+            }
+        }
+    }
+    str
+}
+
 get_val_str <- function(val) {
     if (!is.null(val)) {
-        val <- formatC(val, format = "fg") # do not use scientific notation
+        val <- number_to_str(val)
         return(glue::glue("vals_{vals}.", vals = paste(sort(unique(val)), collapse = "_")))
     } else {
         return("")
@@ -21,13 +38,13 @@ get_val_str <- function(val) {
 
 get_time_shift_str <- function(time.shift) {
     if (!is.null(time.shift)) {
-        time.shift <- formatC(time.shift, format = "fg") # do not use scientific notation
+        time.shift <- number_to_str(time.shift)
         if (length(time.shift) == 1) {
             return(glue::glue("ts_{time.shift}."))
         } else if (length(time.shift) == 2) {
             return(glue::glue("ts_{time.shift[1]}_{time.shift[2]}."))
         } else {
-            stop("cannot parse time.shift argument", .call = FALSE)
+            stop("cannot parse time.shift argument", call. = FALSE)
         }
     } else {
         return("")
@@ -36,7 +53,7 @@ get_time_shift_str <- function(time.shift) {
 
 get_expiration_str <- function(expiration) {
     if (!is.null(expiration)) {
-        expiration <- formatC(expiration, format = "fg") # do not use scientific notation
+        expiration <- number_to_str(expiration)
         return(glue::glue("exp_{expiration}."))
     } else {
         return("")
@@ -63,13 +80,14 @@ get_operator_str <- function(operator) {
 }
 
 get_params_str <- function(params) {
-    params <- formatC(params, format = "fg")
+    params <- number_to_str(params)
     return(glue::glue("params_{p}.", p = paste(sort(unique(params)), collapse = "_")))
 }
 
 emr_vtrack.parse_params <- function(params_str) {
     params <- strsplit(params_str, "_")[[1]]
     params <- gsub("minus", "-", params)
+    params[params %in% c("NA", "NaN")] <- NA
     params <- as.numeric(params)
     return(params)
 }
@@ -111,7 +129,7 @@ logical_to_varname <- function(logic_expr) {
     special_strings <- c("__gt__", "__lt__", "__eq__", "__and__", "__or__", "__not__", "__ob__", "__cb__")
     for (special_string in special_strings) {
         if (grepl(special_string, logic_expr)) {
-            stop(glue::glue("Invalid input: {logic_expr} contains a special string: {special_string}"), .call = FALSE)
+            stop(glue::glue("Invalid input: {logic_expr} contains a special string: {special_string}"), call. = FALSE)
         }
     }
 
