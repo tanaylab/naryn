@@ -89,3 +89,15 @@ test_that("emr_track.info ignores current subset", {
     b <- emr_track.info("ph1")
     expect_equal(a, b)
 })
+
+test_that("emr_db.subset works on a logical track without values", {
+    withr::defer(emr_db.subset(NULL))
+    emr_track.logical.create("l_all", "ph1")
+    withr::defer(emr_track.logical.rm("l_all", force = TRUE))
+    emr_db.subset("ph1", fraction = 1, complementary = FALSE)
+    expected <- emr_db.subset.ids()
+    emr_db.subset(NULL)
+    emr_db.subset("l_all", fraction = 1, complementary = FALSE)
+    expect_gt(nrow(expected), 0)
+    expect_equal(emr_db.subset.ids(), expected)
+})

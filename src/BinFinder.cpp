@@ -12,6 +12,11 @@ void BinFinder::init(const double *breaks, unsigned num_breaks, bool include_low
 	if (num_breaks < 2)
 		TGLError<BinFinder>(BAD_NUM_BREAKS, "Invalid number of breaks %d", num_breaks);
 
+	for (unsigned i = 0; i < num_breaks; ++i) {
+		if (std::isnan(breaks[i]))
+			TGLError<BinFinder>(NAN_BREAKS, "Breaks must not contain missing values (break[%d])", i);
+	}
+
 	m_binsize = breaks[1] - breaks[0];
 	m_include_lowest = include_lowest;
     m_right = right;
@@ -33,4 +38,8 @@ void BinFinder::init(const double *breaks, unsigned num_breaks, bool include_low
 
 		m_breaks.push_back(breaks[i]);
 	}
+
+	// infinite breaks do not have a size to divide by
+	if (!std::isfinite(m_binsize))
+		m_binsize = 0;
 }

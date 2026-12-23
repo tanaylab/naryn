@@ -1,4 +1,5 @@
-.emr_call <- function(...) {
+# 'silent' is not used, it is here so that it is not passed to .Call as an argument of the C++ function
+.emr_call <- function(..., silent = FALSE) {
     tryCatch(
         {
             res <- .Call(...)

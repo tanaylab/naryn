@@ -265,3 +265,68 @@ test_that("emr_time2char converts time to character format", {
     expected2 <- "2016-09-02"
     expect_equal(emr_time2char(time2, show_hour = FALSE), expected2)
 })
+
+test_that("times survive the conversion to characters and back in any time zone", {
+    # the hours around the change to daylight saving time in the time zones below
+    times <- c(
+        emr_date2time(25, 3, 2016, 0:7), emr_date2time(13, 3, 2016, 0:7),
+        emr_date2time(30, 10, 2016, 0:7), emr_date2time(2, 9, 1938, 7)
+    )
+    for (tz in c("UTC", "Asia/Jerusalem", "America/New_York")) {
+        withr::with_timezone(tz, {
+            expect_equal(emr_char2time(emr_time2char(times, show_hour = TRUE)), times)
+            for (time in times) {
+                expect_equal(emr_char2time(emr_time2char(time, show_hour = TRUE)), time)
+            }
+            expect_equal(emr_char2time(emr_time2char(times)), times - emr_time2hour(times))
+            expect_equal(emr_posix2time(emr_time2posix(times, show_hour = TRUE)), times)
+            expect_equal(emr_posix2time(emr_time2posix(times)), times - emr_time2hour(times))
+        })
+    }
+})
+
+test_that("emr_char2time converts every string in its own format", {
+    day <- emr_date2time(25, 3, 2016)
+    expect_equal(
+        emr_char2time(c("2016-03-25", "2016/03/25 07:00", "2016-03-25 08:00:00", "2016/03/25")),
+        day + c(0, 7, 8, 0)
+    )
+    expect_equal(emr_char2time(factor(c("2016-03-25", "2016-03-25 07:00:00"))), day + c(0, 7))
+    expect_equal(emr_char2time(as.Date("2016-03-25")), day)
+    expect_equal(emr_char2time(emr_time2posix(day + 2, show_hour = TRUE)), day + 2)
+    expect_error(emr_char2time(c("2016-03-25", "savta")), "not in a standard unambiguous format")
+})
+
+test_that("emr_time2char writes the hour of midnight", {
+    midnight <- emr_date2time(25, 3, 2016)
+    expect_equal(emr_time2char(midnight, show_hour = TRUE), "2016-03-25 00:00:00")
+    expect_equal(
+        emr_time2char(midnight + c(0, 7), show_hour = TRUE),
+        c("2016-03-25 00:00:00", "2016-03-25 07:00:00")
+    )
+})
+
+test_that("missing times stay missing in all the conversions", {
+    times <- c(NA, emr_date2time(25, 3, 2016, 7), NA)
+    expect_equal(emr_posix2time(emr_time2posix(times, show_hour = TRUE)), times)
+    expect_equal(emr_char2time(emr_time2char(times, show_hour = TRUE)), times)
+    expect_equal(emr_posix2time(as.POSIXct(NA)), NA_real_)
+    expect_equal(emr_char2time(NA), NA_real_)
+    expect_equal(emr_posix2time(as.POSIXct(character(0))), numeric(0))
+})
+
+test_that("conversions to time refuse what is not a date", {
+    expect_error(emr_char2time(5), "'char' must be strings or dates")
+    expect_error(emr_char2time(list(1)), "'char' must be strings or dates")
+    expect_error(emr_posix2time(5), "'posix' must be dates")
+    expect_error(emr_posix2time("2016-03-25"), "'posix' must be dates")
+    expect_equal(suppressWarnings(emr_char2time(NULL)), numeric(0))
+})
+
+test_that("emr_char2time does not lose the hour of any string", {
+    seven <- emr_date2time(2, 9, 2016, 7)
+    expect_equal(emr_char2time(c("2016-09-02T07:00:00", "2016-09-02T07:00", "2016-09-02 07", "2016/09/02 7")), rep(seven, 4))
+    expect_equal(emr_char2time(c("2016-09-02 07:00:00", "2016-09-02 ", "2016/9/2")), c(seven, seven - 7, seven - 7))
+    expect_equal(emr_char2time(c("2016-09-02T07:00:00Z", "2016-09-02 07:00:00.25", " 2016-09-02 07:00 ")), rep(seven, 3))
+    expect_equal(emr_char2time("2016-09-01 24:00"), seven - 7)
+})

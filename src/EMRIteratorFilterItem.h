@@ -2,6 +2,7 @@
 #define EMRITERATORFILTERITEM_H_INCLUDED
 
 #include <stdio.h>
+#include <bitset>
 #include <cstdint>
 
 #include "EMRPoint.h"
@@ -40,6 +41,11 @@ protected:
     bool     m_itr_started;
     EMRTrackExpressionIterator *m_itr;
 
+    // keepref: the references of the filter's iterator at one time. A record without a reference passes at every
+    // reference but comes after all the others, so they are all read before the first point of that time is tested.
+    EMRPoint         m_refs_point;
+    std::bitset<256> m_refs;
+
     EMRPoint  m_jumpto;
     EMRPoint  m_true_upto;
 
@@ -63,6 +69,10 @@ inline EMRIteratorFilterItem::EMRIteratorFilterItem()
     m_keepref = false;
     m_itr_started = false;
     m_itr = NULL;
+
+    // nothing is known yet: no point is before these
+    m_jumpto.init(0, EMRTimeStamp(0, 0));
+    m_true_upto = m_jumpto;
 }
 
 inline EMRIteratorFilterItem::~EMRIteratorFilterItem()

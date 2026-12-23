@@ -223,3 +223,66 @@ test_that("emr_track.addto works with remove_unknown with a file", {
     emr_track.addto("temp_track", data.frame(id = 2000, time = 5, ref = 0, value = 1), remove_unknown = TRUE)
     expect_true(all(!(c(2000) %in% emr_extract("temp_track")$id)))
 })
+
+test_that("ids, times and references out of range are refused", {
+    id <- emr_track.ids("track1")$id[1]
+    emr_track.import("temp_track", "global", categorical = FALSE, src = data.frame(id = id, time = 1, value = 1))
+    withr::defer(emr_track.rm("temp_track", force = TRUE))
+    fn <- tempfile()
+
+    check <- function(id, time, ref, error) {
+        writeLines(c(paste(id0, 3, -1, 1), paste(id, time, ref, 3)), fn)
+        df <- data.frame(id = as.numeric(id), time = as.numeric(time), ref = as.numeric(ref), value = 3)
+        expect_error(emr_track.addto("temp_track", fn), paste0(fn, ", line 2: invalid ", error))
+        expect_error(emr_track.addto("temp_track", df), paste0("Invalid ", error, ", row 1"))
+        expect_error(emr_track.import("temp_track", "global", categorical = FALSE, src = fn, override = TRUE), "line 2")
+        expect_error(emr_track.import("temp_track", "global", categorical = FALSE, src = df, override = TRUE), "row 1")
+    }
+    id0 <- id
+    cut <- function(x) format(2^32 + x, scientific = FALSE)
+    for (x in c(cut(id), "2147483648", "1.5", "-1")) check(x, 5, -1, "id")
+    for (x in c(cut(5), "16777215", "5.5", "-5")) check(id, x, -1, "time")
+    for (x in c(cut(5), "300", "0.5", "-2")) check(id, 5, x, "reference")
+
+    df <- data.frame(id = id, time = 5, ref = 0, value = 3)
+    for (col in c("id", "time", "ref")) {
+        for (na in c(NA_integer_, NA_real_)) {
+            expect_error(emr_track.addto("temp_track", replace(df, col, na)), "row 1")
+        }
+    }
+    expect_equal(emr_track.info("temp_track")$num.vals, 1)
+
+    emr_track.addto("temp_track", data.frame(id = id, time = c(0, 16777214), ref = c(-1, 254), value = 3))
+    expect_equal(emr_track.info("temp_track")$num.vals, 3)
+})
+
+test_that("ids, times and references of a data frame may have a rounding error", {
+    id <- emr_track.ids("track1")$id[1]
+    err <- 0.1 * 3 * 10 - 3
+    expect_true(err != 0)
+    withr::defer(emr_track.rm("temp_track", force = TRUE))
+    for (sign in c(1, -1)) {
+        src <- data.frame(id = id + sign * 1e-7, time = 3 + sign * err, ref = 2 + sign * err, value = 1)
+        emr_track.import("temp_track", "global", categorical = FALSE, src = src, override = TRUE)
+        res <- emr_extract("temp_track", keepref = TRUE)
+        expect_equal(unlist(res[c("id", "time", "ref")], use.names = FALSE), c(id, 3, 2))
+    }
+    expect_error(emr_track.addto("temp_track", data.frame(id = id, time = 3.001, value = 1)), "Invalid time, row 1")
+})
+
+test_that("an invalid last line is refused also without a new line at its end", {
+    fn <- tempfile()
+    withr::defer(if (emr_track.exists("temp_track")) emr_track.rm("temp_track", force = TRUE))
+    id <- emr_track.ids("track1")$id[1:2]
+    first <- paste(id[1], 10, -1, 5)
+    for (last in paste(id[2], c("11 -1", "11", "", "11 -1 6 7"))) {
+        cat(first, "\n", last, sep = "", file = fn)
+        expect_error(emr_track.import("temp_track", "global", categorical = FALSE, src = fn), "line 2: file has invalid format")
+        expect_false(emr_track.exists("temp_track"))
+    }
+    for (last in c("", "\n", "  ", "# comment", paste(id[2], 11, -1, 6))) {
+        cat(first, "\n", last, sep = "", file = fn)
+        emr_track.import("temp_track", "global", categorical = FALSE, src = fn, override = TRUE)
+        expect_equal(emr_track.info("temp_track")$num.vals, 1 + startsWith(last, paste0(id[2], " ")))
+    }
+})

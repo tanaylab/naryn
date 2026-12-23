@@ -57,12 +57,16 @@ public:
 	virtual ~EMRTrack();
 
     const char *name() const { return m_name.c_str(); }
-    const struct timespec &timestamp() const { return m_timestamp; }
+    const struct timespec &timestamp() const { return m_stamp.mtime; }
+    const FileStamp &stamp() const { return m_stamp; } // of the file that was read
 	TrackType track_type() const { return m_track_type; }
 	DataType data_type() const { return m_data_type; }
 
     unsigned flags() const { return m_flags; }
     bool     is_categorical() const { return m_flags & IS_CATEGORICAL; }
+
+    // The same, read from the file of a track
+    static bool is_categorical(const char *filename);
     bool     is_quantitative() const { return !is_categorical(); }
 
     unsigned minid() const { return m_min_id; }
@@ -163,6 +167,9 @@ public:
 
 		EMRPoint &point() { return m_point; }
 
+        // the value of the current record
+        double val() const { return m_track->val(*this); }
+
 		// returns the maximal number of points iterator might produce;
 		// note size() returns only the potential upper bound which can be used in conjunction with idx() for progress estimation
 		unsigned size() const { return m_track->size(); }
@@ -195,7 +202,7 @@ protected:
     char           *m_mem{NULL};             // used for an intermediate track built in memory
     void           *m_shmem{MAP_FAILED};
     uint64_t          m_shmem_size;
-    struct timespec m_timestamp;
+    FileStamp       m_stamp;
     string          m_name;
 	TrackType       m_track_type = SPARSE;
 	DataType        m_data_type = DOUBLE;
@@ -220,6 +227,7 @@ protected:
 
 	virtual bool begin(Iterator &itr) = 0;
 	virtual bool next(Iterator &itr) = 0;
+    virtual double val(const Iterator &itr) const = 0;
     virtual bool next(Iterator &itr, const EMRPoint &jumpto) = 0; // reference in jumpto is ignored
 
     template <class T>
@@ -264,7 +272,7 @@ inline bool EMRTrack::Iterator::passed_operator(double val){
     //than m_vals is a vector of one value exactly.
     switch(m_vals_op){
         case OPS::eq:
-            return (m_vals.find(val) != m_vals.end());
+            return (m_vals.find((float)val) != m_vals.end()); // m_vals are floats
         case OPS::gt:
             return (val > *m_vals.begin());
         case OPS::gte:
@@ -492,6 +500,10 @@ EMRTrack::TrackType EMRTrack::serialize(const char *filename, unsigned flags, EM
 	else if (track_type == DENSE) 
 		EMRTrackDense<T>::serialize(bfile, data, minid, maxid, flags);
 
+    // the end of the data is written only now
+    if (bfile.error() || bfile.close())
+        TGLError<EMRTrack>(FILE_ERROR, "Failed to write a track file %s: %s", filename, strerror(errno));
+
     return track_type;
 }
 
@@ -712,22 +724,22 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
         break;
     case STDDEV:
         {
+            // Welford's algorithm: unlike sum(x^2) it does not lose precision when the mean is large
             unsigned num_vs = 0;
-            double sum = 0;
-            double mean_square_sum = 0;
+            double mean = 0;
+            double square_diff_sum = 0;
 
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
                 if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT)) {
-                    sum += irec->v();
-                    mean_square_sum += irec->v() * irec->v();
+                    double diff = irec->v() - mean;
                     ++num_vs;
+                    mean += diff / num_vs;
+                    square_diff_sum += diff * (irec->v() - mean);
                 }
             }
 
-            if (num_vs > 1) {
-                double avg = sum / num_vs;
-                df.m_val = sqrt(mean_square_sum / (num_vs - 1) - (avg * avg) * (num_vs / (num_vs - 1)));
-            }
+            if (num_vs > 1)
+                df.m_val = sqrt(square_diff_sum / (num_vs - 1));
             else
                 df.m_val = numeric_limits<double>::quiet_NaN();
         }
@@ -833,26 +845,24 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
     case LM_INTERCEPT:
         {
             unsigned num_vs = 0;
-            double x_sum = 0;
-            double y_sum = 0;
-            double xy_sum = 0;
+            double x_avg = 0;
+            double y_avg = 0;
+            double xy_sum = 0;      // of the differences from the running averages (Welford's algorithm)
             double x2_sum = 0;
 
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
                 if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT)) {
-                    double hour = irec->time().hour();
-                    x_sum += hour;
-                    y_sum += irec->v();
-                    xy_sum += hour * irec->v();
-                    x2_sum += hour * hour;
+                    double x_diff = irec->time().hour() - x_avg;
                     ++num_vs;
+                    x_avg += x_diff / num_vs;
+                    y_avg += (irec->v() - y_avg) / num_vs;
+                    xy_sum += x_diff * (irec->v() - y_avg);
+                    x2_sum += x_diff * (irec->time().hour() - x_avg);
                 }
             }
 
             if (num_vs > 1) {
-                double x_avg = x_sum / num_vs;
-                double y_avg = y_sum / num_vs;
-                df.m_val = (xy_sum - x_sum * y_avg) / (x2_sum - x_sum * x_avg);
+                df.m_val = xy_sum / x2_sum;
                 if (df.m_function == LM_INTERCEPT)
                     df.m_val = y_avg - df.m_val * x_avg;
             } else

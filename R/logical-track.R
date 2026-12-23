@@ -11,14 +11,6 @@
     paste0(.emr_track.logical.dir(), "/.", track, ".var")
 }
 
-.emr_track.logical.pyvar.dir <- function(track) {
-    paste0(.emr_track.logical.dir(), "/.", track, ".pyvar")
-}
-
-.emr_track.logical.attrs.fname <- function(track) {
-    paste0(.emr_track.logical.dir(), "/.", track, ".attrs")
-}
-
 #' Creates a logical track
 #'
 #' Creates a logical track
@@ -34,6 +26,7 @@
 #' @param src name of the physical tracks for each logical \code{track}
 #' @param values vector of selected values. When creating multiple logical tracks at once
 #' - \code{values} should be a list of vectors (with one vector of values for each logical track).
+#' The values must be whole numbers. If \code{NULL} - the logical track has all the values of \code{src}.
 #' @return None.
 #'
 #' @examples
@@ -66,10 +59,6 @@ emr_track.logical.create <- function(track, src, values = NULL) {
         if (length(track) != length(values)) {
             stop("Number of tracks is not equal to the number of entries in the values list", call. = FALSE)
         }
-        purrr::pwalk(list(track, src, values), function(tr, sr, v) {
-            .emr_call("emr_create_logical", tr, sr, v, FALSE, .emr_env(), silent = TRUE)
-        })
-        .emr_call("update_logical_tracks_file", .emr_env(), silent = TRUE)
     } else {
         if (is.list(values)) {
             if (length(values) != 1) {
@@ -77,8 +66,43 @@ emr_track.logical.create <- function(track, src, values = NULL) {
             }
             values <- unlist(values)
         }
-        .emr_call("emr_create_logical", track, src, values, TRUE, .emr_env(), silent = TRUE)
+        values <- list(values)
     }
+    for (v in values) {
+        check_logical_track_values(v)
+    }
+    .emr_call("emr_create_logical", track, src, values, .emr_env(), silent = TRUE)
+}
+
+# The values are stored as integers. No values at all would make the logical track an alias of its source
+# The numbers as tracks keep them, which are 4 byte floats. A large number is rounded there.
+.emr_float <- function(x) {
+    readBin(writeBin(as.double(x), raw(), size = 4), "double", n = length(x), size = 4)
+}
+
+check_logical_track_values <- function(values) {
+    if (is.null(values)) {
+        return(invisible())
+    }
+    if (!is.numeric(values)) {
+        stop("invalid values parameter (it is not numeric)", call. = FALSE)
+    }
+    if (length(values) == 0) {
+        stop("invalid values parameter (it is empty). Use NULL for a logical track with all the values of the source", call. = FALSE)
+    }
+    if (anyNA(values) || any(values != round(values) | abs(values) > .Machine$integer.max)) {
+        stop("invalid values parameter (the values must be whole numbers in the range of integers)", call. = FALSE)
+    }
+}
+
+# Evaluates `change`, which removes the files of several logical tracks, and then updates
+# the list of logical tracks. If `change` fails midway, the list is updated with what it did do.
+change_logical_tracks <- function(track, change) {
+    update <- function() .emr_call("update_logical_tracks_file", track, .emr_env(), silent = TRUE)
+    on.exit(try(update(), silent = TRUE)) # `change`'s own error is the one to report
+    force(change)
+    update()
+    on.exit()
 }
 
 remove_logical_track <- function(track, force, rm_vars, update) {
@@ -103,22 +127,7 @@ remove_logical_track <- function(track, force, rm_vars, update) {
     }
 
     if (answer == "Y" || answer == "YES") {
-        attr_fname <- .emr_track.logical.attrs.fname(track)
-        if (file.exists(attr_fname)) {
-            unlink(attr_fname)
-        }
-
-        dirname1 <- .emr_track.logical.var.dir(track)
-        dirname2 <- .emr_track.logical.pyvar.dir(track)
-        .emr_call("emr_remove_logical", track, update, .emr_env(), silent = TRUE)
-
-        if (rm_vars && file.exists(dirname1)) {
-            unlink(dirname1, recursive = TRUE)
-        }
-
-        if (rm_vars && file.exists(dirname2)) {
-            unlink(dirname2, recursive = TRUE)
-        }
+        invisible(.emr_call("emr_remove_logical", track, update, rm_vars, .emr_env(), silent = TRUE))
     }
 }
 
@@ -134,8 +143,10 @@ remove_logical_track <- function(track, force, rm_vars, update) {
 emr_track.logical.rm <- function(track, force = FALSE, rm_vars = TRUE) {
     .emr_checkroot()
     if (length(track) > 1) {
-        purrr::walk(track, remove_logical_track, force = force, rm_vars = rm_vars, update = FALSE)
-        .emr_call("update_logical_tracks_file", .emr_env(), silent = TRUE)
+        change_logical_tracks(
+            track,
+            purrr::walk(track, remove_logical_track, force = force, rm_vars = rm_vars, update = FALSE)
+        )
     } else if (length(track) == 1) {
         remove_logical_track(track, force = force, rm_vars = rm_vars, update = TRUE)
     }
@@ -185,43 +196,6 @@ emr_track.logical.info <- function(track) {
 random_filter_name <- function(pattern) {
     basename(tempfile(pattern = pattern))
 }
-
-#' Create a filter for logical track
-#'
-#' @description This function is mostly for internal use. Please create a filter using \code{\link{emr_filter.create}}.
-#'
-#' @param ltrack name of logical track
-#' @param filter existing filter (the new filter would be added)
-#' @param filter_name name for the new filter (optional)
-#' @param env environment for the new filter (optional)
-#'
-#' @return a string with the logical track filter (i.e. filter for the values of the original track), added (with '&' operator) to the original filter (if exists).
-#'
-#'
-#' @examples
-#' .create_logical_track_filter("logical_track")
-#'
-#' @keywords internal
-#' @export
-.create_logical_track_filter <- function(ltrack, filter = NULL, filter_name = NULL, env = parent.frame()) {
-    ltrack <- emr_track.logical.info(ltrack)
-    if (is.null(filter_name)) {
-        filter_name <- random_filter_name("logical_filter_")
-        withr::defer(
-            emr_filter.rm(filter_name),
-            envir = env
-        )
-    }
-    emr_filter.create(filter_name, src = ltrack$source, val = ltrack$values, keepref = TRUE)
-
-    res <- filter_name
-    if (!is.null(filter)) {
-        res <- glue::glue("({filter_name}) & ({filter})")
-    }
-
-    return(res)
-}
-
 
 #' Get a list of logical track names which depend on the given src track
 #'

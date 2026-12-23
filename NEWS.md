@@ -1,3 +1,124 @@
+# naryn 2.7.6
+
+* Fixed metadata written by one session being overwritten by another session that writes at the same time. Each of these files is rewritten as a whole, and is now read again under its lock before it is changed:
+    * Logical tracks: a session wrote the list it had in memory, so logical tracks that other sessions created disappeared from `emr_track.logical.ls` and ones they removed came back.
+    * Attributes: `emr_track.attr.set` and `emr_track.attr.rm` on several tracks released the lock after each track and then rewrote the attributes file of the db from memory.
+    * Entries: `emr_entries.set`, `emr_entries.rm` and `emr_entries.rm_all` took no lock.
+* `entries.yaml` and the files of logical tracks are now written to a temporary file and renamed, so a reader never finds them partial or empty.
+* `emr_track.attr.set` and `emr_track.attr.rm` on several tracks change nothing if one of the tracks does not exist. Before, the attributes of the tracks preceding it were changed.
+* `emr_track.logical.create` with several tracks that fails midway now lists the tracks it created before the error.
+* A logical track is removed from the list only if its file does not exist. If its file cannot be read, the call fails and the list stays as it was.
+* The `logical` directory of a new db can be accessed by the group of its owner. In an existing db the owner should run `chmod g+x` on it.
+* `emr_db.connect` with `do_reload = TRUE` no longer empties the attributes file of the db in a new session, and `emr_db.reload` keeps the attributes of tracks that other sessions add while it runs.
+* A missing or corrupted list of logical tracks is rebuilt from the files of the logical tracks, and not from what the session remembers.
+* A logical track that failed to be created is no longer listed in the session.
+* Fixed crashes when a logical track was removed by one session while another one read it, and in `emr_track.logical.create` and `emr_track.logical.rm` of several tracks without a connected db.
+* A warning about a corrupted file no longer leaves the db locked when it is caught by `tryCatch` or turned into an error.
+* Rewriting `entries.yaml` keeps its group and follows a link. Waiting for another session that writes to it can be interrupted.
+* The `.ids` file is written to a temporary file and renamed, under a lock. It was truncated while other sessions had it mapped to their memory.
+* Attributes with an empty value are kept when another attribute of the track is set and when the db is reloaded. Older versions can still read the attributes files, but drop the attributes with an empty value when they change or reload them.
+* `emr_track.addto` no longer loses the records that another session adds to the track at the same time. Only one of several sessions that create a track of the same name succeeds, unless `override = TRUE`.
+* `emr_track.rm`, `emr_track.mv` and `emr_track.logical.rm` remove the attributes of the old name, so a new track of that name does not get them. Attributes that were left by older versions are removed by `emr_db.reload`.
+* `emr_track.mv` of a logical track keeps its variables, fails if there is a track of the new name (the logical track was removed), and accepts a `space` with upper case letters.
+* Fixed the error message of `emr_track.mv` when the file of the track cannot be moved.
+* A track that cannot be written completely, for example because the disk is full, no longer replaces the existing track. **All the records of the track were lost.**
+* `emr_track.mv` to a db on another file system copies the whole track, and removes the original only then. **Tracks of more than 2 GB were cut, and the original was deleted.**
+* A truncated file of a logical track is refused with a warning. The missing values were taken as 0.
+* `emr_track.attr.set` and `emr_track.attr.rm` fail if another session removes or moves the track in the meantime. The attribute could be written for a track that is no longer there. With several dbs nothing is changed if one of the tracks is missing.
+* A warning that is turned into an error, by `options(warn = 2)` or by `tryCatch(warning = )`, no longer leaves the session in a broken state, in which later calls could crash. **Warnings are now raised when the call ends**, also the one about a beat iterator without a filter.
+* A query uses the tracks as they were when it started, also when its expressions call functions of `naryn` and the tracks are replaced in the meantime. It could crash or mix old and new records.
+* `emr_db.connect` and `emr_db.unload` in an expression of a query are an error. They crashed the session.
+* `naryn` requires R 3.5.0 or later.
+* Waiting for another session that writes to the db can be interrupted, and on NFS it ends within a fraction of a second after the other session has finished. It could take up to a minute.
+* Only one of several sessions that create a logical track of the same name succeeds. **The track of the first one was overwritten by the others.**
+* `emr_track.import` and `emr_track.create` refuse the name of a logical track in every db, unless `override = TRUE` and the db is not the global one. In a db that has such a pair of tracks, `emr_track.rm` and `emr_track.mv` apply to the logical track: rename it to be able to use both.
+* `emr_track.mv` of a logical track that fails leaves the track as it was. **The logical track was deleted**, for example if the new name was not valid.
+* `emr_track.mv` refuses to move a track that is the source of logical tracks out of the global db. **The logical tracks were deleted.** It also refuses to overwrite a track that is hidden by the track of another db.
+* `emr_track.rm` removes the logical tracks that depend on the track together with it, and fails if another session has created one in the meantime.
+* Using a logical track whose source does not exist is an error. It crashed the session.
+* `emr_db.subset` refuses a `fraction` that is `NaN` or `NA`. It crashed the session.
+* Logical tracks can be created in a db that version 2.7.5 created, without calling `emr_db.reload` first.
+* A new track, or a track that is moved to a new name, does not get the variables that an earlier track of this name left behind. Overwriting a track and adding to it keep its variables, as before.
+* `emr_track.ls` and `emr_track.exists` accept a `db_id` that ends with a slash or is a relative path. They found no tracks.
+* After `emr_db.connect` or `emr_db.reload` fails in an expression of a query, the session stays connected as it was.
+* `emr_track.mv` and `emr_track.rm` move and remove the variables of a track together with it. **Variables were lost** when another session created a track of the old name at that moment, or when they could not be copied to a db on another file system: the track is not moved then.
+* `emr_track.rm` and `emr_track.mv` of a track that hides one of the global db keep the logical tracks whose source is the one of the global db. **The logical tracks were deleted**, and such a track could not be renamed.
+* `emr_track.create` without `override` refuses to overwrite the file of a track that is not in the list of the tracks of the db, as `emr_track.import` does.
+* `emr_track.logical.create` with values fails if another session has just replaced the source with a track that is not categorical.
+* A function in an expression that itself queries the db no longer spoils the values of the tracks and of `EMR_TIME` in this expression (**the result was wrong**, for example with `f(x) + x`, when `f` extracts `x` too). The expressions of the inner query find the variables of the function that calls it, and not the ones of the outer query.
+* The first query after `patients.dob` was changed, or after its db was copied, can use `patients.dob` in the expression, for example in a virtual track for the age. **It crashed the session** or failed.
+* In an expression of a query `patients.dob` cannot be changed. The records that were added after it in the same expression were checked against the old ids.
+* `emr_track.info` of a logical track is an error if another session renames or removes its source at that moment. It crashed the session.
+* Overriding a track of a db that the user cannot write to, and removing or renaming a track in another db while such a db is connected, work. They failed with "Failed opening file" after the file of the track was changed.
+* An open session no longer misses a change that another session makes to the lists, the attributes or the tracks within one tick of the clock of the file system, or a new file of a track that is older than the previous one. **It went on with the old records.**
+* Two sessions cannot create a logical track and a track of the same name in another db at the same time.
+* `emr_track.var.set` and `emr_track.var.rm` wait for other sessions that write to the db, and fail if the track is moved or removed in the meantime. **Variables were lost** when two sessions set and removed variables of one track, or when the track was moved at that moment.
+* `emr_track.var.ls` no longer lists the temporary file of a variable that is being written.
+* All the sessions that write to a db should use this version: an older one can still overwrite the changes of others.
+* Fixed the `stddev` function of virtual tracks. **Its results change for any window with more than two values.** They were too large, the more so the larger the mean of the values: 336.5 instead of 19.6 for 10 values around 1000, and 9.45 instead of 9.44 for 10 values around 5.
+* Fixed `emr_track.percentile` for integer values: it returned `NaN`.
+* A virtual track with a filter lost records with reference -1, or gave them the value -1, when there was another record at the same time.
+* Logical tracks find values that a track cannot keep exactly. Tracks keep 4 byte floats, so a whole number above 16,777,216 can be rounded, for example 1110008970 to 1110008960. **A filter on a logical track of such a value selected nothing**, and `emr_track.ids`, `emr_track.unique`, `emr_track.info` and the coverage functions found no records.
+* With `keepref = TRUE`, a logical track that serves as the iterator returns only its own records. Records with other values were returned too, when their reference or that of another record at the same time was -1. `emr_track.info` counted them as well.
+* A record with reference -1 passes a filter with `keepref` at every reference, as documented. It was missed when the source of the filter had records with other references at the same time.
+* A filter on a virtual track keeps its `keepref`. It was lost after the first query.
+* A filter on a virtual track that has a `filter` of its own accepts records that differ only by reference. They were an error.
+* Fixed `emr_filter.attr.val` and `emr_filter.attr.src` on logical tracks: a new `val` was ignored, and an alias of a track selected nothing. Fixed `operator` on logical tracks with values.
+* `emr_filter.create` passes `operator` on when `src` is a vector. An operator other than "=" requires a single `val`, also on categorical tracks.
+* Fixed `emr_vtrack.attr.id.map`, which had no effect, and `emr_vtrack.attr.params` and `emr_vtrack.attr.src` on logical tracks. `emr_vtrack.attr.params` refuses `NA` together with other values, as `emr_vtrack.create` does.
+* The functions that set attributes of filters and virtual tracks accept `NULL` where the create functions do, and `emr_filter.attr.src` accepts a virtual track.
+* Fixed `emr_vtrack.create_from_name` for a vector of names, fractions, negative params and params without a function.
+* A call that fails because no db is connected no longer changes the umask of the session, and no longer makes later calls ignore the options or crash.
+* Multitasking no longer collects child processes that other code of the session started, such as those of the `parallel` package and of `pipe`.
+* The C++ functions are registered, so a call with a wrong number of arguments is an error.
+* Fixed `emr_cor` with `dataframe = TRUE` when an expression is repeated in `cor.exprs`: the rows were multiplied (1024 rows instead of 4 for two equal expressions and one bin). A repeated `factor.expr` was an error.
+* `emr_dist` and `emr_cor` fail when the last expression has no breaks. **Such an expression was silently ignored before.**
+* Fixed `emr_ids_coverage` when `ids` is the name of a logical track and there is no filter or time scope: it failed with "Track does not exist".
+* `emr_ids_coverage` and `emr_ids_vals_coverage` find a data frame of the calling function that is used in `filter` also for logical tracks and for filters on virtual tracks.
+* Fixed `emr_char2time`. **Its results change** in two cases: the hours of all the times were lost if one of the strings had no hour, as the strings of midnight that `emr_time2char(show_hour = TRUE)` returns, and an hour that is skipped by daylight saving time in the time zone of the session came back an hour late. The results no longer depend on the time zone of the session.
+* `emr_char2time` reads the hour of times such as `2016-09-02T07:00:00` and `2016-09-02 07`. **The hour was silently lost: these times became midnight.**
+* `emr_time2char(show_hour = TRUE)` writes the hour of midnight too, as its help page says.
+* `emr_posix2time` and `emr_char2time` return `NA` for missing values. They were an error.
+* `emr_db.connect` with an empty vector is an error. It read invalid memory before.
+* `emr_annotate` returns all the matching pairs of rows, as its help page says. **Its results change when references of -1 meet other references at the same id and time, or when rows are repeated:** rows of `NA` were added after matching ones, and matching rows were missed.
+* Fixed the error messages about an expression that does not produce a logical or a numeric result, which were swapped.
+* Setting or removing an entry no longer rounds the numbers of the other entries to 7 digits. They are read back as they were.
+* The last entry of `entries.yaml` keeps the new line at its end. It was lost when the entries were read.
+* Entries are no longer listed, nor written back by the next change, after `entries.yaml` was removed.
+* Connecting to a single db after several ones no longer leaves `.naryn$EMR_UROOT` at the last db of the previous connection.
+* After `emr_db.reload` fails no db is connected, and `emr_db.ls` says so. The functions of the entries fail then with "Database root directory is not set".
+* `emr_track.dbs` returns every db once, in the order of the connection, also after connecting to the same dbs in another order.
+* A track that exists in several dbs no longer disappears when its file is removed from the last of them by another session, or by hand before `emr_db.reload`. It is taken from the previous db.
+* Fixed a crash after an error in `emr_track.info` of a logical track.
+* `emr_track.logical.create` of several tracks no longer overwrites a logical track that another session created. Values which are not whole numbers in the range of integers, and an empty vector of values, are refused before anything is written.
+* Fixed `emr_db.subset` on a logical track without values, and `emr_track.info` on logical tracks: a minimum or maximum of 0 was `NaN`, unique values were counted as integers, and the limits were wrong when there are no records.
+* Queries on logical tracks with values no longer leave filters in `emr_filter.ls`.
+* `emr_track.addto` works on logical tracks without values.
+* `emr_track.readonly` returns `TRUE` for a logical track whose source is read-only, as documented. `emr_track.addto`, `emr_track.mv`, `emr_track.rm`, `emr_track.var.set` and `emr_track.var.rm` refuse such a logical track.
+* `emr_track.ls` uses `ignore.case`, `perl`, `fixed` and `useBytes` also for attributes.
+* `emr_track.import` and `emr_track.addto` refuse ids, times and references which are out of range, missing or not whole numbers, with the line of the file or the row of the data frame. They were cut to 32 bits or rounded down. Numbers in a data frame may differ from a whole number by up to 1e-6, as `0.1 * 3 * 10` does, and are rounded to the nearest one. The same holds for data frames used as the source of a virtual track.
+* Automatic names of filters and virtual tracks are exact: numbers were rounded to 4 digits and could lose the minus sign, so that a filter could silently replace another one. **Names of such numbers change**, all the others stay the same.
+* `emr_vtrack.create_from_name` keeps `params = NA`.
+* A `filter` which is not a string with an expression is refused by all the queries. An empty one crashed the session.
+* `emr_filter.create` refuses `val` which is not numeric also on logical tracks.
+* Fixed filters on virtual tracks with a long `filter`.
+* Fixed filters on virtual tracks whose own `filter` is a data frame in the environment of the caller.
+* Fixed `emr_track.create` with a filter of several terms on a logical track with values: the filter was evaluated as R code, which was an error or a crash.
+* `emr_track.import` and `emr_track.addto` refuse an invalid last line which has no new line at its end. **It was silently ignored before.**
+* `emr_ids_vals_coverage` ignores the missing values of a categorical track. **Another value was missing from the result**, and the session could crash.
+* `emr_dist` and `emr_cor` fail when the breaks are `NULL` and the virtual track is over a data frame. They crashed the session.
+* Missing values in the breaks of `emr_dist` and `emr_cor` are an error. **Infinite breaks give the right counts**: `emr_dist` with breaks such as `c(-Inf, 0, Inf)` or `c(0, Inf)` put the values in a wrong bin or in none.
+* `emr_summary`, `emr_cor` and the functions `lm.slope` and `lm.intercept` of virtual tracks no longer lose precision when the values are much larger than their standard deviation. `emr_summary("track + 1e9")` returned a standard deviation of `NaN`.
+* Fixed `!filter` as a part of a filter with `|`, such as `f1 | !f2`. **It could select points that pass neither side**, after the last point that the negated filter excludes.
+* Fixed a data frame of time intervals (`stime`, `etime`), such as the results of `emr_yearly_iterator` and `emr_monthly_iterator`, used as a filter or together with one. **The points of all the ids but the first ones were missing**, or selected if the filter was negated.
+* Fixed a data frame of id-time intervals used as a filter or together with one: points outside of `stime` and `etime` were returned when none of the intervals overlaps them, and with a subset of ids a negated filter could return points of an id that it excludes.
+* `emr_filter.create` accepts `expiration` when none of the requested values is in the logical track. The filter selects nothing.
+* `emr_posix2time` and `emr_char2time` have a clear error for numbers and other values that are not dates.
+* `min.val`, `max.val` and `num.unique.vals` of `emr_track.info` on a logical track use the values of its own records. They could be -1 when a record with reference -1 had another record at the same time.
+* `emr_ids_coverage` and `emr_ids_vals_coverage` go only over the own records of a logical track. **They could count ids whose records have other values, or miss ids**, when there were records with reference -1.
+* Removed `.create_logical_track_filter`, an internal function that is no longer used.
+* The `filter` of a virtual track with an `id.map` no longer loses the records of ids which are mapped to but are outside of the current subset.
+
 # naryn 2.7.5
 
 * Fixed the db that owns a track being decided by which track list was read last instead of by db priority. Reading a db's track list handed it every track it has a file for, even when a db of higher priority held the track - and `emr_track.create`/`emr_track.import` with `override = TRUE` force exactly that read, by touching every track list file so the overridden copy can be picked up again. The overriding write therefore undid itself:
