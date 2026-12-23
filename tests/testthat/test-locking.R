@@ -1303,3 +1303,20 @@ test_that("a wait for a lock does not begin after Ctrl-C", {
     job <- parallel::mcparallel(tryCatch(emr_extract("f(ta)", iterator = "ta"), error = conditionMessage))
     expect_match(suppressWarnings(collect_process(job, 10)), "interrupted")
 })
+
+test_that("emr_track.info of a logical track whose source is renamed in the meantime is an error", {
+    skip_on_cran()
+    fresh_db("lock_db_info_renamed")
+    import_track("x", 1:3)
+    emr_track.logical.create("l", "x", 1:2)
+    x <- 1 # a variable of the name of the source
+    res <- in_other_process({
+        after_emr_call("emr_logical_track_info", function() {
+            emr_track.mv("x", "y")
+            NULL
+        })
+        tryCatch(emr_track.info("l"), error = conditionMessage)
+    })
+    expect_match(res, "Source track x of logical track l does not exist")
+    expect_equal(emr_track.info("l")$num.vals, 2)
+})

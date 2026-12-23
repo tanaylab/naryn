@@ -47,6 +47,7 @@
 * `emr_track.logical.create` with values fails if another session has just replaced the source with a track that is not categorical.
 * A function in an expression that itself queries the db no longer spoils the values of the tracks and of `EMR_TIME` in this expression (**the result was wrong**, for example with `f(x) + x`, when `f` extracts `x` too). The expressions of the inner query find the variables of the function that calls it, and not the ones of the outer query.
 * In an expression of a query `patients.dob` cannot be changed. The records that were added after it in the same expression were checked against the old ids.
+* `emr_track.info` of a logical track is an error if another session renames or removes its source at that moment. It crashed the session.
 * All the sessions that write to a db should use this version: an older one can still overwrite the changes of others.
 * Fixed the `stddev` function of virtual tracks. **Its results change for any window with more than two values.** They were too large, the more so the larger the mean of the values: 336.5 instead of 19.6 for 10 values around 1000, and 9.45 instead of 9.44 for 10 values around 5.
 * Fixed `emr_track.percentile` for integer values: it returned `NaN`.

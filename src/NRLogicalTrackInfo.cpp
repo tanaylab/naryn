@@ -98,6 +98,8 @@ SEXP emr_logical_track_user_info(SEXP _track, SEXP _expr, SEXP _stime, SEXP _eti
         NRTrackExprScanner scanner;
         const char *trackname = CHAR(STRING_ELT(_expr, 0));
         EMRTrack *track = g_db->track(trackname);
+        if (!track)
+            verror("Source track %s of logical track %s does not exist", trackname, logical_trackname);
 
         for (scanner.begin(_expr, NRTrackExprScanner::REAL_T, _stime, _etime,
                            _iterator_policy, _keepref, _filter);
