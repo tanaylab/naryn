@@ -2,10 +2,6 @@
     paste0(.emr_track.dir(track), "/.", track, ".var")
 }
 
-.emr_track.pyvar.dir <- function(track) {
-    paste0(.emr_track.dir(track), "/.", track, ".pyvar")
-}
-
 #' Returns value of a track variable
 #'
 #' Returns value of a track variable.

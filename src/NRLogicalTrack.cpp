@@ -77,7 +77,7 @@ SEXP update_logical_tracks_file(SEXP _tracks, SEXP _envir) {
     rreturn(R_NilValue);
 }
 
-SEXP emr_remove_logical(SEXP _track, SEXP _update, SEXP _envir) {
+SEXP emr_remove_logical(SEXP _track, SEXP _update, SEXP _rm_vars, SEXP _envir) {
     try {
         Naryn naryn(_envir, Rf_asLogical(_update));
 
@@ -96,7 +96,7 @@ SEXP emr_remove_logical(SEXP _track, SEXP _update, SEXP _envir) {
             verror("Track %s doesn't exist as a logical track",
                    trackname.c_str());
         }
-        g_db->remove_logical_track(trackname.c_str(), Rf_asLogical(_update));
+        g_db->remove_logical_track(trackname.c_str(), Rf_asLogical(_update), Rf_asLogical(_rm_vars));
         vdebug("Removed logical track: %s", trackname.c_str());
 
     } catch (TGLException &e) {

@@ -45,12 +45,6 @@
     paste0(.emr_track.dir(track), "/", track, ".nrtrack")
 }
 
-.emr_dir.mv <- function(src, tgt) {
-    dir.create(tgt, mode = "0777")
-    file.copy(paste0(src, "/."), tgt, recursive = TRUE)
-    unlink(src, recursive = TRUE)
-}
-
 ._emr_backward_comp_space <- function(space) {
     if (is.null(space)) {
         return(NULL)
@@ -693,30 +687,8 @@ emr_track.mv <- function(src, tgt, space = NULL) {
         stop(sprintf("Track %s already exists", tgt), call. = FALSE)
     }
 
-    if (emr_track.logical.exists(src)) {
-        .emr_call("emr_track_mv", src, tgt, NULL, .emr_env())
-        dirname1 <- .emr_track.logical.var.dir(src)
-        dirname2 <- .emr_track.logical.pyvar.dir(src)
-        tgt_dirname1 <- .emr_track.logical.var.dir(tgt)
-        tgt_dirname2 <- .emr_track.logical.pyvar.dir(tgt)
-    } else {
-        dirname1 <- .emr_track.var.dir(src)
-        dirname2 <- .emr_track.pyvar.dir(src)
-
-        # the logical tracks that depend on the track follow it
-        .emr_call("emr_track_mv", src, tgt, space, .emr_env())
-
-        tgt_dirname1 <- .emr_track.var.dir(tgt)
-        tgt_dirname2 <- .emr_track.pyvar.dir(tgt)
-    }
-
-    if (file.exists(dirname1)) {
-        .emr_dir.mv(dirname1, tgt_dirname1)
-    }
-
-    if (file.exists(dirname2)) {
-        .emr_dir.mv(dirname2, tgt_dirname2)
-    }
+    # its attributes, its variables and the logical tracks that depend on it follow it
+    invisible(.emr_call("emr_track_mv", src, tgt, space, .emr_env()))
 }
 
 
@@ -920,19 +892,7 @@ remove_track <- function(track, force = TRUE, update = TRUE) {
     }
 
     if (answer == "Y" || answer == "YES") {
-        dirname1 <- .emr_track.var.dir(track)
-        dirname2 <- .emr_track.pyvar.dir(track)
-
-        .emr_call("emr_track_rm", track, update, dependent_ltracks, new.env(parent = parent.frame()))
-        remove_logical_track_vars(dependent_ltracks)
-
-        if (file.exists(dirname1)) {
-            unlink(dirname1, recursive = TRUE)
-        }
-
-        if (file.exists(dirname2)) {
-            unlink(dirname2, recursive = TRUE)
-        }
+        invisible(.emr_call("emr_track_rm", track, update, dependent_ltracks, new.env(parent = parent.frame())))
     }
 }
 

@@ -123,13 +123,13 @@ public:
     // Creates logical tracks. If one of them fails, the ones that precede it stay.
     void create_logical_tracks(const vector<pair<string, EMRLogicalTrack>> &tracks);
 
-    // Renames a logical track, with its attributes
+    // Renames a logical track, with its attributes and variables
     void move_logical_track(const string &src, const string &tgt);
 
     // Replaces the source of logical tracks. The global db must be locked (see lock_tracks).
     void set_logical_tracks_source(const vector<string> &tracks, const string &source);
 
-    void remove_logical_track(const char *track_name, const bool& update);
+    void remove_logical_track(const char *track_name, const bool& update, bool rm_vars);
 
     // Brings the given logical tracks in the logical track list file in line with their own files: a
     // track that has one is listed, a track that does not is removed. The list is re-read under the
@@ -176,9 +176,11 @@ public:
     // Writes the track file and adds the track to the db
     void write_track(const string &track, const string &db_id, bool categorical, EMRTrackData<float> &data, bool override);
 
-    // Removes the variables that an earlier track left behind, before a new track of the same name is
-    // created in the db. The db must be locked (see lock_tracks).
-    void remove_leftover_vars(const string &db_id, const string &track);
+    // The variables of a track are in the directory of its file: the db, or logical_tracks_dir(). They are
+    // changed together with the track, while the db is locked (see lock_tracks): otherwise the variables of
+    // another track of the same name might be moved or removed.
+    void remove_vars(const string &dir, const string &track);
+    void move_vars(const string &src_dir, const string &src_track, const string &tgt_dir, const string &tgt_track);
 
     // The attributes of the dbs must be locked (see lock_tracks)
     void remove_track_attrs(const string &db_id, const string &track);

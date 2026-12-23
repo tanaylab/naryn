@@ -110,8 +110,14 @@ SEXP emr_track_mv(SEXP _srctrack, SEXP _tgttrack, SEXP _db_id, SEXP _envir)
             verror("Track %s already exists in db %s", tgt_trackname, db_id.c_str());
 
         vdebug("Moving track file %s to %s\n", src_track_info->filename.c_str(), tgt_fname.c_str());
-        g_db->remove_leftover_vars(db_id, tgt_trackname);
-        FileUtils::move_file(src_track_info->filename.c_str(), tgt_fname.c_str());
+        g_db->remove_vars(db_id, tgt_trackname); // left behind by an earlier track
+        g_db->move_vars(src_db_id, src_trackname, db_id, tgt_trackname);
+        try {
+            FileUtils::move_file(src_track_info->filename.c_str(), tgt_fname.c_str());
+        } catch (...) {
+            g_db->move_vars(db_id, tgt_trackname, src_db_id, src_trackname);
+            throw;
+        }
 
         if (mv_to_override) {
             g_db->unload_track(tgt_trackname, true, true);    
@@ -187,8 +193,9 @@ SEXP emr_track_rm(SEXP _track, SEXP _update, SEXP _ltracks, SEXP _envir)
 
         g_db->unload_track(trackname, true, !Rf_asLogical(_update));
         for (const auto &ltrack : dependent_ltracks)
-            g_db->remove_logical_track(ltrack.c_str(), true);
+            g_db->remove_logical_track(ltrack.c_str(), true, true);
         g_db->remove_track_attrs(db_id, trackname);
+        g_db->remove_vars(db_id, trackname);
 
         } catch (TGLException &e) {
 		rerror("%s", e.msg());

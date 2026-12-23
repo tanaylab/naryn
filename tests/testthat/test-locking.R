@@ -1047,3 +1047,80 @@ test_that("moving a track without attributes writes a valid file of attributes",
     expect_equal(emr_track.logical.info("m")$source, "tc")
     expect_equal(file.size(file.path(db, ".attrs")), 0)
 })
+
+# Runs `change` in another session as soon as a C++ function has returned to the R code that called it
+after_emr_call <- function(func, change, env = parent.frame()) {
+    call <- .emr_call
+    done <- FALSE
+    testthat::local_mocked_bindings(.emr_call = function(name, ...) {
+        res <- call(name, ...)
+        if (name == func && !done) {
+            done <<- TRUE
+            stopifnot(is.null(in_other_process(change())))
+        }
+        res
+    }, .package = "naryn", .env = env)
+}
+
+test_that("the variables of a track follow it, and are not mixed with those of a new track of its name", {
+    skip_on_cran()
+    create <- list(
+        physical = function() import_track("x", 1:3),
+        logical = function() emr_track.logical.create("x", "ta")
+    )
+    for (type in names(create)) {
+        change <- function() {
+            create[[type]]()
+            emr_track.var.set("x", "v", "new")
+            NULL
+        }
+        rm_func <- if (type == "logical") "emr_remove_logical" else "emr_track_rm"
+        for (func in c("emr_track_mv", rm_func)) {
+            fresh_db("lock_db_vars_race")
+            create[[type]]()
+            emr_track.var.set("x", "v", "old")
+            local({
+                after_emr_call(func, change)
+                if (func == "emr_track_mv") {
+                    emr_track.mv("x", "y")
+                    expect_equal(emr_track.var.get("y", "v"), "old")
+                } else {
+                    emr_track.rm("x", force = TRUE)
+                }
+            })
+            expect_equal(emr_track.var.get("x", "v"), "new")
+        }
+    }
+})
+
+test_that("the variables of a track that cannot be moved with it stay", {
+    skip_if_not(file.access("/dev/shm", 2) == 0)
+    skip_if(Sys.info()[["effective_user"]] == "root")
+    db1 <- fresh_db("lock_db_vars_mv")
+    db2 <- withr::local_tempdir(tmpdir = "/dev/shm")
+    emr_db.connect(c(db1, db2))
+    import_track("t", 1:5)
+    emr_track.var.set("t", "v1", 1)
+    emr_track.var.set("t", "v2", 2)
+    dir.create(file.path(db1, ".t.pyvar"))
+    writeLines("py", file.path(db1, ".t.pyvar", "p"))
+    files <- function() list.files(c(db1, db2), "^[.]t[.]|^t[.]", all.files = TRUE)
+    before <- files()
+
+    file <- file.path(db1, ".t.pyvar", "p")
+    Sys.chmod(file, "000")
+    expect_error(emr_track.mv("t", "t", space = db2), "Permission denied")
+    Sys.chmod(file, "600")
+    dir.create(file.path(db2, "t.nrtrack"))
+    expect_error(emr_track.mv("t", "t", space = db2), "Is a directory")
+    unlink(file.path(db2, "t.nrtrack"), recursive = TRUE)
+    expect_equal(files(), before)
+    expect_equal(emr_track.dbs("t"), c(t = normalizePath(db1)))
+    expect_equal(c(emr_track.var.get("t", "v1"), emr_track.var.get("t", "v2")), 1:2)
+
+    emr_track.mv("t", "t2", space = db2)
+    expect_equal(c(emr_track.var.get("t2", "v1"), emr_track.var.get("t2", "v2")), 1:2)
+    expect_equal(readLines(file.path(db2, ".t2.pyvar", "p")), "py")
+    expect_equal(files(), character())
+    emr_db.connect(db1)
+})

@@ -11,10 +11,6 @@
     paste0(.emr_track.logical.dir(), "/.", track, ".var")
 }
 
-.emr_track.logical.pyvar.dir <- function(track) {
-    paste0(.emr_track.logical.dir(), "/.", track, ".pyvar")
-}
-
 #' Creates a logical track
 #'
 #' Creates a logical track
@@ -126,16 +122,7 @@ remove_logical_track <- function(track, force, rm_vars, update) {
     }
 
     if (answer == "Y" || answer == "YES") {
-        .emr_call("emr_remove_logical", track, update, .emr_env(), silent = TRUE)
-        if (rm_vars) {
-            remove_logical_track_vars(track)
-        }
-    }
-}
-
-remove_logical_track_vars <- function(tracks) {
-    for (track in tracks) {
-        unlink(c(.emr_track.logical.var.dir(track), .emr_track.logical.pyvar.dir(track)), recursive = TRUE)
+        invisible(.emr_call("emr_remove_logical", track, update, rm_vars, .emr_env(), silent = TRUE))
     }
 }
 

@@ -348,11 +348,12 @@ void EMRDb::move_logical_track(const string &src, const string &tgt) {
     try {
         save_track_attrs(db_id, tgt, logical_track_attrs_filename(tgt), attrs);
         update_tracks_attrs_file(db_id);
+        move_vars(logical_tracks_dir(), src, logical_tracks_dir(), tgt);
     } catch (...) {
-        remove_logical_track(tgt.c_str(), true);
+        remove_logical_track(tgt.c_str(), true, false);
         throw;
     }
-    remove_logical_track(src.c_str(), true);
+    remove_logical_track(src.c_str(), true, false);
 }
 
 void EMRDb::set_logical_tracks_source(const vector<string> &tracks, const string &source) {
@@ -364,7 +365,7 @@ void EMRDb::set_logical_tracks_source(const vector<string> &tracks, const string
     update_logical_tracks_file(tracks);
 }
 
-void EMRDb::remove_logical_track(const char *track_name, const bool &update) {
+void EMRDb::remove_logical_track(const char *track_name, const bool &update, bool rm_vars) {
     unique_ptr<WriterLocks> locks = lock_tracks({m_rootdirs[0]}, true);
     string filename = logical_track_filename(string(track_name));
     if (unlink(filename.c_str()) == -1)
@@ -383,6 +384,8 @@ void EMRDb::remove_logical_track(const char *track_name, const bool &update) {
     }
     save_track_attrs(m_rootdirs[0], track_name, logical_track_attrs_filename(track_name), TrackAttrs());
     update_tracks_attrs_file(m_rootdirs[0]);
+    if (rm_vars)
+        remove_vars(logical_tracks_dir(), track_name);
 }
 
 void EMRDb::update_logical_tracks_file(const vector<string> &tracks) {
@@ -1049,8 +1052,9 @@ void EMRDb::write_track(const string &track, const string &db_id, bool categoric
         // the caller checked them.
         locks = lock_tracks({db_id}, false);
         has_overlap = check_track_write(track, db_id, override);
+        // a new track does not get the variables that an earlier one left behind
         if (access(filename.c_str(), F_OK) && errno == ENOENT)
-            remove_leftover_vars(db_id, track);
+            remove_vars(db_id, track);
     });
 
     if (has_overlap)
@@ -1058,9 +1062,28 @@ void EMRDb::write_track(const string &track, const string &db_id, bool categoric
     load_track(track.c_str(), db_id);
 }
 
-void EMRDb::remove_leftover_vars(const string &db_id, const string &track) {
-    for (const char *ext : {".var", ".pyvar"}) // variables of R and of Python
-        FileUtils::remove_dir((db_id + "/." + track + ext).c_str());
+static const char *VARS_EXTS[] = {".var", ".pyvar"}; // variables of R and of Python
+
+void EMRDb::remove_vars(const string &dir, const string &track) {
+    for (const char *ext : VARS_EXTS)
+        FileUtils::remove_dir((dir + "/." + track + ext).c_str());
+}
+
+void EMRDb::move_vars(const string &src_dir, const string &src_track, const string &tgt_dir, const string &tgt_track) {
+    vector<pair<string, string>> moved;
+
+    try {
+        for (const char *ext : VARS_EXTS) {
+            string src = src_dir + "/." + src_track + ext;
+            string tgt = tgt_dir + "/." + tgt_track + ext;
+            FileUtils::move_dir(src.c_str(), tgt.c_str());
+            moved.emplace_back(src, tgt);
+        }
+    } catch (...) {
+        for (const auto &src_tgt : moved)
+            FileUtils::move_dir(src_tgt.second.c_str(), src_tgt.first.c_str());
+        throw;
+    }
 }
 
 void EMRDb::validate_rootdirs(const vector<string>& rootdirs){
