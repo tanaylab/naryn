@@ -2031,7 +2031,39 @@ test_that("with keepref, reference -1 matches every reference", {
         emr_vtrack.create("v_ref", "ref_c", func = "exists", params = c(10, 20), keepref = TRUE)
         expect_equal(emr_extract("v_ref", iterator = "ref_a", keepref = TRUE, names = "v")$v, c(1, 1, 1, 0, 1, 0))
     }
-    # records with and without a reference in one track
-    emr_track.import("ref_m", space = "global", categorical = FALSE, override = TRUE, src = data.frame(id = all_ids[1], time = 5, ref = c(-1, 0, 1), value = c(1, 3, 5)))
-    expect_equal(emr_extract("ref_m", keepref = TRUE, names = "v")[, c("ref", "v")], data.frame(ref = c(0, 1, -1), v = c(2, 3, 3)), ignore_attr = TRUE)
+})
+
+test_that("with keepref, a track at its own records returns the value of each record", {
+    id <- min(emr_track.ids("patients.dob")$id)
+    records <- data.frame(id = id, time = 5, ref = c(0, 1, -1), value = c(3, 5, 1))
+    values <- function(expr, ...) emr_extract(expr, keepref = TRUE, names = "v", ...)$v
+    for (categorical in c(TRUE, FALSE)) {
+        emr_track.import("ref_own", space = "global", categorical = categorical, override = TRUE, src = records)
+        expect_equal(emr_extract("ref_own", keepref = TRUE, names = "value"), records, ignore_attr = TRUE)
+        expect_equal(values("ref_own", iterator = "ref_own"), records$value)
+        expect_equal(values("ref_own * 2"), records$value * 2)
+        expect_equal(values("ref_own", filter = "ref_own"), records$value)
+        # a virtual track on the same track, alone and next to it
+        emr_vtrack.create("v_own", "ref_own", keepref = TRUE)
+        expect_equal(values("v_own"), records$value)
+        expect_equal(values("v_own + ref_own"), records$value * 2)
+        emr_vtrack.create("v_own", "ref_own", keepref = TRUE, filter = "ref_own")
+        expect_equal(values("v_own"), records$value)
+        # without keepref all the records of the hour are one point
+        expect_equal(emr_extract("ref_own", names = "v")$v, if (categorical) -1 else 3)
+        # a virtual track without keepref takes all the records of the hour
+        emr_vtrack.create("v_own", "ref_own", func = "size")
+        expect_equal(values("v_own", iterator = "ref_own"), c(3, 3, 3))
+        # a data frame as the source
+        emr_vtrack.create("v_own", list(records, categorical), keepref = TRUE)
+        expect_equal(values("v_own"), records$value)
+        # the same points from a table are not the track's own records: -1 matches every reference
+        expect_equal(values("ref_own", iterator = records[, 1:3]), if (categorical) c(-1, -1, -1) else c(2, 3, 3))
+    }
+    emr_track.import("ref_own", space = "global", categorical = TRUE, override = TRUE, src = records)
+    emr_track.logical.create("l_own", "ref_own", c(1, 3))
+    withr::defer(emr_track.logical.rm("l_own", force = TRUE))
+    expect_equal(emr_extract("l_own", keepref = TRUE, names = "v")[, c("ref", "v")], data.frame(ref = c(0, -1), v = c(3, 1)), ignore_attr = TRUE)
+    expect_equal(values("ref_own", iterator = "l_own"), c(3, 1))
+    expect_equal(values("l_own", iterator = "ref_own"), c(3, NaN, 1))
 })

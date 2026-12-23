@@ -126,7 +126,7 @@ private:
     void start_multitasking();
     void kid_main_loop(vector<unsigned> &ids_subset);
 
-	void create_expr_iterator(IteratorWithFilter *itr, SEXP riterator, bool keepref, const NRTrackExpressionVars &vars, const vector<string> &track_exprs,
+	void create_expr_iterator(IteratorWithFilter *itr, SEXP riterator, bool keepref, NRTrackExpressionVars &vars, const vector<string> &track_exprs,
                               unsigned stime, unsigned etime, bool is_implicit_scope, SEXP filter, bool call_begin = true);
     
 };

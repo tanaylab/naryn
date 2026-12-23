@@ -67,6 +67,9 @@ public:
     void parse_exprs(const vector<string> &track_exprs, unsigned stime, unsigned etime);
     void parse_expr(const string& expr, unsigned stime, unsigned etime);
 	void define_r_vars(unsigned size);
+
+	// The points of the iterator are the records of this track: with keepref, its values are those of the records themselves
+	void set_iterator_track(const EMRTrack *track);
     const TrackVar *var(const char *var_name) const;
 
 	void set_vars(const EMRPoint &point, unsigned idx);

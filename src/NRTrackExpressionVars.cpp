@@ -432,6 +432,15 @@ NRTrackExpressionVars::TrackVar &NRTrackExpressionVars::add_track_var(const stri
     return var;
 }
 
+void NRTrackExpressionVars::set_iterator_track(const EMRTrack *track)
+{
+    for (IteratorManager &imanager : m_imanagers) {
+        // the track itself, or an intermediate track that was built from its records
+        if (imanager.keepref && imanager.id_map.empty() && (imanager.data_fetcher.track() == track || imanager.name == track->name()))
+            imanager.interv.exact_ref = true;
+    }
+}
+
 void NRTrackExpressionVars::define_r_vars(unsigned size)
 {
     for (TrackVars::iterator ivar = m_track_vars.begin(); ivar != m_track_vars.end(); ivar++) {

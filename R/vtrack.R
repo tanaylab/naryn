@@ -270,7 +270,8 @@ emr_vtrack.create_from_name <- function(vtrack_name) {
 #' treated as categorical, otherwise as quantitative.
 #'
 #' If 'keepref' is 'TRUE' the reference of these values must match 'ref' unless
-#' either the reference or 'ref' are '-1'.
+#' either the reference or 'ref' are '-1'. If the iterator is 'src' itself and is
+#' used with 'keepref = TRUE', each of its records matches only itself.
 #'
 #' Function 'func' (with 'params') is applied then on the collected values and
 #' produces a single value which is considered to be the value of 'vtrack' for

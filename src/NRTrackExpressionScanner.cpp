@@ -512,7 +512,7 @@ void NRTrackExprScanner::create_expr_iterator(SEXP rtrack_exprs, SEXP rstime, SE
     create_expr_iterator(&m_itr, iterator_policy, convert_rkeepref(rkeepref), m_expr_vars, m_track_exprs, stime, etime, is_implicit_scope, filter, call_begin);
 }
 
-void NRTrackExprScanner::create_expr_iterator(IteratorWithFilter *itr, SEXP riterator, bool keepref, const NRTrackExpressionVars &vars,
+void NRTrackExprScanner::create_expr_iterator(IteratorWithFilter *itr, SEXP riterator, bool keepref, NRTrackExpressionVars &vars,
                                               const vector<string> &track_exprs, unsigned stime, unsigned etime, bool is_implicit_scope, SEXP filter, bool call_begin)
 {
     EMRTrackExpressionIterator *expr_itr = NULL;
@@ -727,6 +727,11 @@ void NRTrackExprScanner::create_expr_iterator(IteratorWithFilter *itr, SEXP rite
         filter = run_in_R(command.c_str(), g_naryn->env());
     }
     
+
+    if (keepref) {
+        if (const EMRTrackIterator *track_itr = dynamic_cast<const EMRTrackIterator *>(expr_itr))
+            vars.set_iterator_track(track_itr->track());
+    }
 
     itr->init(expr_itr, filter, stime, etime);
     if (call_begin)
