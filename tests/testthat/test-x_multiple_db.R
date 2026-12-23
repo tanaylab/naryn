@@ -900,3 +900,7 @@ test_that("a track is taken from the previous db when its file was removed from 
     expect_equal(emr_track.dbs("same"), dbs[1], ignore_attr = TRUE)
     expect_equal(emr_extract("same")$same, 1)
 })
+
+test_that("emr_db.connect refuses an empty vector", {
+    expect_error(emr_db.connect(character(0)), "Usage")
+})

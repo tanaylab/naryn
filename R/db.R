@@ -89,7 +89,7 @@
 #' @keywords ~db ~data ~database
 #' @export emr_db.connect
 emr_db.connect <- function(db_dirs = NULL, load_on_demand = NULL, do_reload = FALSE) {
-    if (is.null(db_dirs)) {
+    if (length(db_dirs) == 0) {
         stop("Usage: emr_db.connect(db_dirs, load_on_demand = NULL, do_reload = FALSE)", call. = FALSE)
     }
 

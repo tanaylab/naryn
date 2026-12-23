@@ -39,10 +39,13 @@
 * Fixed `emr_ids_coverage` when `ids` is the name of a logical track and there is no filter or time scope: it failed with "Track does not exist".
 * `emr_ids_coverage` and `emr_ids_vals_coverage` find a data frame of the calling function that is used in `filter` also for logical tracks and for filters on virtual tracks.
 * Fixed `emr_char2time`. **Its results change** in two cases: the hours of all the times were lost if one of the strings had no hour, as the strings of midnight that `emr_time2char(show_hour = TRUE)` returns, and an hour that is skipped by daylight saving time in the time zone of the session came back an hour late. The results no longer depend on the time zone of the session.
+* `emr_time2char(show_hour = TRUE)` writes the hour of midnight too, as its help page says.
+* `emr_posix2time` and `emr_char2time` return `NA` for missing values. They were an error.
+* `emr_db.connect` with an empty vector is an error. It read invalid memory before.
 * `emr_monthly_iterator` and `emr_yearly_iterator` do not return a time after `etime`. **Before, the hour of `etime` was ignored, so the last point could be later on the same day.**
 * `emr_annotate` returns all the matching pairs of rows, as its help page says. **Its results change when references of -1 meet other references at the same id and time, or when rows are repeated:** rows of `NA` were added after matching ones, and matching rows were missed.
 * Fixed the error messages about an expression that does not produce a logical or a numeric result, which were swapped.
-* Setting or removing an entry no longer rounds the numbers of the other entries to 7 digits. Numbers are written to `entries.yaml` with 17 digits, e.g. 0.1 as 0.10000000000000001, and are read back as they were.
+* Setting or removing an entry no longer rounds the numbers of the other entries to 7 digits. They are read back as they were.
 * The last entry of `entries.yaml` keeps the new line at its end. It was lost when the entries were read.
 * Entries are no longer listed, nor written back by the next change, after `entries.yaml` was removed.
 * Connecting to a single db after several ones no longer leaves `.naryn$EMR_UROOT` at the last db of the previous connection.

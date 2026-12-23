@@ -310,3 +310,21 @@ test_that("periodic iterators do not pass the hour of etime", {
         expect_equal(args[[1]](stime, etime + 1)$stime, args[[3]])
     }
 })
+
+test_that("emr_time2char writes the hour of midnight", {
+    midnight <- emr_date2time(25, 3, 2016)
+    expect_equal(emr_time2char(midnight, show_hour = TRUE), "2016-03-25 00:00:00")
+    expect_equal(
+        emr_time2char(midnight + c(0, 7), show_hour = TRUE),
+        c("2016-03-25 00:00:00", "2016-03-25 07:00:00")
+    )
+})
+
+test_that("missing times stay missing in all the conversions", {
+    times <- c(NA, emr_date2time(25, 3, 2016, 7), NA)
+    expect_equal(emr_posix2time(emr_time2posix(times, show_hour = TRUE)), times)
+    expect_equal(emr_char2time(emr_time2char(times, show_hour = TRUE)), times)
+    expect_equal(emr_posix2time(as.POSIXct(NA)), NA_real_)
+    expect_equal(emr_char2time(NA), NA_real_)
+    expect_equal(emr_posix2time(as.POSIXct(character(0))), numeric(0))
+})

@@ -128,8 +128,13 @@ update_entries_file <- function(db_dir, entries_file) {
     # written to a temporary file and renamed into place, so that a reader never finds it half-written
     tmpfile <- tempfile("entries.yaml.tmp.", tmpdir = dirname(entries_file))
     on.exit(unlink(tmpfile))
-    # 17 digits are enough for any number to be read back as it was
-    yaml::write_yaml(entries, tmpfile, precision = 17)
+    # 17 digits are enough for any number to be read back as it was, and 15 for most: 0.1 stays 0.1
+    text <- yaml::as.yaml(entries, precision = 15)
+    exact <- yaml::as.yaml(entries, precision = 17)
+    if (!identical(yaml::yaml.load(text), yaml::yaml.load(exact))) {
+        text <- exact
+    }
+    writeLines(enc2utf8(text), tmpfile, sep = "", useBytes = TRUE)
     .Call("emr_replace_file", tmpfile, entries_file)
 
     update_entries_timestamp(db_dir)

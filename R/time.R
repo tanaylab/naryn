@@ -261,7 +261,8 @@ emr_time2posix <- function(time, show_hour = FALSE, tz = "UTC") {
 #'
 #' @export
 emr_time2char <- function(time, show_hour = FALSE) {
-    as.character(emr_time2posix(time, show_hour = show_hour))
+    # not as.character, which drops the hour of midnight
+    format(emr_time2posix(time, show_hour = show_hour), if (show_hour) "%Y-%m-%d %H:%M:%S" else "%Y-%m-%d")
 }
 
 #' @rdname emr_time2posix
@@ -272,7 +273,12 @@ emr_posix2time <- function(posix) {
     year <- as.numeric(format(posix, "%Y"))
     hour <- as.numeric(format(posix, "%H"))
 
-    return(emr_date2time(day, month, year, hour))
+    time <- rep(NA_real_, length(posix))
+    known <- !is.na(posix)
+    if (any(known)) {
+        time[known] <- emr_date2time(day[known], month[known], year[known], hour[known])
+    }
+    return(time)
 }
 
 #' @rdname emr_time2char

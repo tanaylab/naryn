@@ -230,3 +230,12 @@ test_that("entries are gone when their file is removed", {
     emr_entries.set("new", 1L)
     expect_equal(emr_entries.get_all(), list(new = 1L))
 })
+
+test_that("numbers are written to the entries file with the digits they need", {
+    file <- file.path(emr_db.ls()[1], "entries.yaml")
+    emr_entries.set("tenth", 0.1)
+    expect_true("tenth: 0.1" %in% readLines(file))
+    emr_entries.set("third", 1 / 3)
+    expect_identical(emr_entries.get("third"), 1 / 3)
+    expect_identical(emr_entries.get("tenth"), 0.1)
+})
