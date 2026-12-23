@@ -288,6 +288,8 @@ void EMRDb::create_logical_tracks(const vector<pair<string, EMRLogicalTrack>> &t
     vector<string> created;
     exception_ptr error;
 
+    mkdir(logical_tracks_dir().c_str(), 0770); // a new db of an older version does not have it
+
     for (const auto &name_ltrack : tracks) {
         const string &name = name_ltrack.first;
         EMRLogicalTrack ltrack = name_ltrack.second;

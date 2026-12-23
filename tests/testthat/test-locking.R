@@ -938,3 +938,10 @@ test_that("a fraction that is not a number is refused", {
     }
 })
 
+test_that("a logical track is created in a db of an older version that has no directory for them", {
+    db <- fresh_db("lock_db_no_logical_dir")
+    unlink(file.path(db, "logical"), recursive = TRUE)
+    emr_track.logical.create("l", "ta")
+    expect_equal(emr_track.logical.ls(), "l")
+    expect_equal(format(file.info(file.path(db, "logical"))$mode), "770")
+})
