@@ -833,26 +833,24 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
     case LM_INTERCEPT:
         {
             unsigned num_vs = 0;
-            double x_sum = 0;
-            double y_sum = 0;
-            double xy_sum = 0;
+            double x_avg = 0;
+            double y_avg = 0;
+            double xy_sum = 0;      // of the differences from the running averages (Welford's algorithm)
             double x2_sum = 0;
 
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
                 if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT)) {
-                    double hour = irec->time().hour();
-                    x_sum += hour;
-                    y_sum += irec->v();
-                    xy_sum += hour * irec->v();
-                    x2_sum += hour * hour;
+                    double x_diff = irec->time().hour() - x_avg;
                     ++num_vs;
+                    x_avg += x_diff / num_vs;
+                    y_avg += (irec->v() - y_avg) / num_vs;
+                    xy_sum += x_diff * (irec->v() - y_avg);
+                    x2_sum += x_diff * (irec->time().hour() - x_avg);
                 }
             }
 
             if (num_vs > 1) {
-                double x_avg = x_sum / num_vs;
-                double y_avg = y_sum / num_vs;
-                df.m_val = (xy_sum - x_sum * y_avg) / (x2_sum - x_sum * x_avg);
+                df.m_val = xy_sum / x2_sum;
                 if (df.m_function == LM_INTERCEPT)
                     df.m_val = y_avg - df.m_val * x_avg;
             } else

@@ -857,3 +857,18 @@ test_that("names of virtual tracks are exact and are read back", {
 
     expect_error(emr_vtrack.create_from_name("vt_ph1.func_params_.krF.ts_1_minus_2"), "emr_vtrack.name")
 })
+
+test_that("lm.slope and lm.intercept do not lose precision at late hours", {
+    emr_vtrack.clear()
+    id <- emr_track.ids("track0")$id[1]
+    time <- 1050000 + 1:10
+    value <- 10000 + (1:10 * 7919) %% 101 / 7
+    # the track keeps the values in single precision
+    value <- readBin(writeBin(value, raw(), size = 4), "numeric", n = 10, size = 4)
+    slope <- cov(time, value) / var(time)
+    for (func in c("lm.slope", "lm.intercept")) {
+        emr_vtrack.create("v1", list(data.frame(id, time, value), FALSE), func = func, time.shift = c(-10, 10))
+        res <- emr_extract("v1", iterator = data.frame(id = id, time = 1050005))$v1
+        expect_equal(res, if (func == "lm.slope") slope else mean(value) - slope * mean(time), tolerance = 1e-9)
+    }
+})

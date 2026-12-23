@@ -149,3 +149,26 @@ test_that("emr_cor with dataframe = TRUE and repeated expressions returns every 
 test_that("emr_cor fails when an expression has no breaks", {
     expect_error(emr_cor("track1", c(100, 500), "track2", cor.exprs = "track1", iterator = "track1"), "Usage")
 })
+
+test_that("emr_cor does not lose precision when the values are large", {
+    breaks <- c(-1, 300, 2000)
+    x <- "track0"
+    for (offset in c("1e6", "1e9")) {
+        res <- emr_cor("track0", breaks, cor.exprs = c(x, "-2 * track0"))
+        shifted <- emr_cor("track0", breaks, cor.exprs = c(paste(x, "+", offset), paste("-2 * track0 -", offset)))
+        for (stat in c("n", "var", "cov", "cor")) {
+            expect_equal(as.vector(shifted[[stat]]), as.vector(res[[stat]]), tolerance = 1e-6, info = paste(stat, offset))
+        }
+    }
+
+    # the pairs in which one of the values is missing are not used
+    vals <- emr_extract(c("track0", "ifelse(track0 > 500, NaN, track0 * track0)"), names = c("x", "y"))
+    res <- emr_cor("track0", c(-Inf, Inf), cor.exprs = c("track0", "ifelse(track0 > 500, NaN, track0 * track0)"))
+    pairs <- vals[!is.nan(vals$x) & !is.nan(vals$y), ]
+    n <- nrow(pairs)
+    expect_equal(as.vector(res$n), c(sum(!is.nan(vals$x)), n, n, n))
+    expect_equal(as.vector(res$e)[2:4], c(mean(pairs$y), mean(pairs$x), mean(pairs$y)))
+    expect_equal(as.vector(res$var)[2:4], c(var(pairs$y), var(pairs$x), var(pairs$y)) * (n - 1) / n)
+    expect_equal(as.vector(res$cov)[2:3], rep(cov(pairs$x, pairs$y) * (n - 1) / n, 2))
+    expect_equal(as.vector(res$cor)[2:3], rep(cor(pairs$x, pairs$y), 2))
+})
