@@ -1998,3 +1998,18 @@ test_that("negated filter with keepref in a virtual track does not hide records 
     expect_equal(emr_extract("vt", iterator = "t_ref")$vt, 2)
     expect_equal(nrow(emr_extract("1", iterator = "t_ref", filter = "f", names = "v")), 1)
 })
+
+test_that("a record without a reference passes a filter with keepref at every reference", {
+    emr_track.import("lab_ref", space = "global", categorical = FALSE, src = data.frame(id = c(1, 1, 2, 3, 3), time = 5, ref = c(-1, 1, -1, 1, 3), value = 1:5))
+    withr::defer(emr_track.rm("lab_ref", force = TRUE))
+    points <- data.frame(id = rep(c(1, 2, 3), each = 5), time = 5, ref = rep(c(0:3, -1), 3))
+    emr_filter.create("f_ref", "lab_ref", keepref = TRUE)
+    withr::defer(emr_filter.rm("f_ref"))
+
+    passed <- function(filter) {
+        res <- emr_extract("1", iterator = points, keepref = TRUE, filter = filter)
+        paste(res$id, res$ref)
+    }
+    expect_setequal(passed("f_ref"), c(paste(1, c(0:3, -1)), paste(2, c(0:3, -1)), "3 1", "3 3", "3 -1"))
+    expect_setequal(passed("!f_ref"), c("3 0", "3 2"))
+})

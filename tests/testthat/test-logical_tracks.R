@@ -2181,3 +2181,15 @@ test_that("emr_track.create works with an expression of several filters on a log
         emr_track.rm("l1_copy", force = TRUE)
     }
 })
+
+test_that("a logical track with keepref has only its own records, also when references are missing", {
+    emr_track.import("dx_ref", space = "global", categorical = TRUE, src = data.frame(id = c(1, 1, 2, 2, 3), time = 5, ref = c(-1, 1, -1, 1, 0), value = c(4, 2, 2, 4, 1)))
+    withr::defer(emr_track.rm("dx_ref", force = TRUE))
+    emr_track.logical.create("dx_ref_12", "dx_ref", c(1, 2))
+    own <- data.frame(id = c(1, 2, 3), time = 5, ref = c(1, -1, 0))
+
+    expect_equal(emr_extract("dx_ref", iterator = "dx_ref_12", keepref = TRUE, names = "v")[, 1:3], own, ignore_attr = TRUE)
+    expect_equal(emr_extract("dx_ref_12", keepref = TRUE, names = "v")[, 1:3], own, ignore_attr = TRUE)
+    expect_equal(emr_extract("dx_ref", iterator = "dx_ref_12", keepref = TRUE, names = "v", filter = "dx_ref")[, 1:3], own, ignore_attr = TRUE)
+    expect_equal(emr_track.info("dx_ref_12")$num.vals, 3)
+})

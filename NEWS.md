@@ -24,6 +24,8 @@
 * All the sessions that write to a db should use this version: an older one can still overwrite the changes of others.
 * Fixed the `stddev` function of virtual tracks. **Its results change for any window with more than two values.** They were too large, the more so the larger the mean of the values: 336.5 instead of 19.6 for 10 values around 1000, and 9.45 instead of 9.44 for 10 values around 5.
 * Fixed `emr_track.percentile` for integer values: it returned `NaN`.
+* With `keepref = TRUE`, a logical track that serves as the iterator returns only its own records. Records with other values were returned too, when their reference or that of another record at the same time was -1. `emr_track.info` counted them as well.
+* A record with reference -1 passes a filter with `keepref` at every reference, as documented. It was missed when the source of the filter had records with other references at the same time.
 * The `size` and `exists` functions of virtual tracks return 0, and not `NaN`, at points where the whole window of the virtual track is before time 0.
 * A filter without `val` on a virtual track selects the points at which the virtual track has at least one record: `params` and `keepref` of the virtual track are respected, and `time.shift` of the filter is always added to the one of the virtual track (also with `val`), even when they are equal. **Such filters can now select other points than before.**
 * Filters on virtual tracks use `id.map`, and use and keep `keepref`. A filter on a virtual track with an `id.map` needs an explicit iterator now; before, the map was ignored. Fixed combinations of virtual tracks with filters and `time.shift`.

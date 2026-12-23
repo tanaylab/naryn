@@ -120,9 +120,19 @@ bool EMRIteratorFilterItem::is_passed_leaf(const EMRPoint &point)
     int sinterv = (int)point_hour + m_sshift;
     int einterv = (int)point_hour + m_eshift;
 
+    auto is_ref_passed = [&]() {
+        if (point.timestamp.refcount() == EMRTimeStamp::NA_REFCOUNT || m_refs[EMRTimeStamp::NA_REFCOUNT] || m_refs[point.timestamp.refcount()])
+            return true;
+        m_jumpto.init(point.id, EMRTimeStamp(point_hour, EMRTimeStamp::NA_REFCOUNT));
+        return false;
+    };
+
+    if (m_refs.any() && m_refs_point.id == point.id && m_refs_point.timestamp.hour() == point_hour)
+        return is_ref_passed();
+
     if (m_itr_started) {
         if (m_itr->isend())
-            return false;
+            return filtered_end();
     } else {
         m_itr_started = true;
 
@@ -148,26 +158,16 @@ bool EMRIteratorFilterItem::is_passed_leaf(const EMRPoint &point)
 
     // now current point falls within the filter interval: need only to check that references match
 
-    if (m_itr->point().timestamp.refcount() == (EMRTimeStamp::Refcount)-1 || point.timestamp.refcount() == (EMRTimeStamp::Refcount)-1)
+    if (!m_keepref)
         return true;
 
-    while (m_itr->point().id == point.id && (int)m_itr->point().timestamp.hour() <= einterv && m_itr->point().timestamp.refcount() <= point.timestamp.refcount()) {
-        if (m_itr->point().timestamp.refcount() == point.timestamp.refcount())
-            return true;
+    m_refs_point = m_itr->point();
+    m_refs.reset();
+    do
+        m_refs.set(m_itr->point().timestamp.refcount());
+    while (m_itr->next() && m_itr->point().id == point.id && m_itr->point().timestamp.hour() == point_hour);
 
-        // references do not match:
-        // track values are sorted also by reference => move the filter iterator up until it surpasses the reference, time or id, or a new match is found
-        if (!m_itr->next())
-            return filtered_end();
-    }
-
-    // current point is still within the filter interval
-    if (m_itr->point().id == point.id && (int)m_itr->point().timestamp.hour() <= einterv) {
-        m_jumpto.init(point.id, EMRTimeStamp(point.timestamp.hour(), (EMRTimeStamp::Refcount)-1));
-        return false;
-    }
-
-    return filtered_next();
+    return is_ref_passed();
 }
 
 void EMRIteratorFilterItem::debug_print(int depth)
