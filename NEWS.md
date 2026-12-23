@@ -73,6 +73,7 @@
 * Fixed filters on a virtual track with a `filter` and an `id.map` with time shifts: records outside of `stime` and `etime` of the query were lost.
 * Filters without `val` count records whose value is `NaN` also when the virtual track has a `filter` or an `id.map`.
 * A filter with `val` and a single `time.shift` on a virtual track looks at the shifted hour also when it is not a point of the iterator, as a filter on a track does. **Such filters can now select more points than before.** With a window of several hours only the points of the iterator are looked at, and the help page says so.
+* Fixed `emr_track.create` with a filter of several terms on a logical track with values: the filter was evaluated as R code, which was an error or a crash.
 
 # naryn 2.7.5
 

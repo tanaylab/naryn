@@ -2165,3 +2165,19 @@ test_that("tracks which select different records cannot be used together without
         expect_equal(emr_extract(exprs, names = c("v", "v2"))[, 1:3], a[, 1:3])
     }
 })
+
+test_that("emr_track.create works with an expression of several filters on a logical track", {
+    withr::defer(clean_logical_tracks())
+    withr::defer(emr_filter.clear())
+    emr_track.logical.create("l1", "ph1", c(15, 16))
+    emr_filter.create("f1", "ph1")
+    emr_filter.create("f2", "ph1", val = 15)
+    f1 <- "a variable of the caller"
+    for (filter in c("f1 & f2", "!f2", "f1 & (!f1 | f2)", "f2")) {
+        emr_track.create("l1_copy", "global", categorical = TRUE, expr = "l1", filter = filter, keepref = TRUE)
+        expect_equal(emr_extract("l1_copy", names = "v", keepref = TRUE), emr_extract("l1", names = "v", keepref = TRUE, filter = filter))
+        emr_track.create("l1_copy", "global", categorical = TRUE, expr = "l1", iterator = "l1", filter = filter, keepref = TRUE, override = TRUE)
+        expect_equal(emr_extract("l1_copy", names = "v", keepref = TRUE), emr_extract("l1", names = "v", keepref = TRUE, filter = filter))
+        emr_track.rm("l1_copy", force = TRUE)
+    }
+})

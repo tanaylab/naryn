@@ -512,23 +512,26 @@ void NRTrackExprScanner::create_expr_iterator(SEXP rtrack_exprs, SEXP rstime, SE
     create_expr_iterator(&m_itr, iterator_policy, convert_rkeepref(rkeepref), m_expr_vars, m_track_exprs, stime, etime, is_implicit_scope, filter, call_begin);
 }
 
-// add a filter based on the logical track values:
-// call the R function .create_logical_track_filter("logical_track", filter = filter)
+// add a filter based on the logical track values, which is created by the R function
+// .create_logical_track_filter("logical_track")
 SEXP NRTrackExprScanner::create_logical_track_filter(SEXP riterator, SEXP filter) const {
     SEXP e;
 
-    if (Rf_isSymbol(filter))
-        rprotect(filter = Rf_ScalarString(PRINTNAME(filter)));
+    rprotect(e = Rf_lang2(Rf_install(".create_logical_track_filter"), riterator));
+    rprotect(e = Rf_lang2(Rf_install(".emr_filter"), eval_in_R(e, g_naryn->env())));
+    SEXP res = eval_in_R(e, g_naryn->env());
 
-    if (filter == R_NilValue){
-        rprotect(e = Rf_lang2(Rf_install(".create_logical_track_filter"), riterator));
-    } else {
-        rprotect(e = Rf_lang3(Rf_install(".create_logical_track_filter"), riterator, filter));
+    if (filter == R_NilValue)
+        return res;
+
+    // the filter is a string, or an expression that must not be evaluated
+    if (Rf_isString(filter)) {
+        rprotect(e = Rf_lang2(Rf_install(".emr_filter"), filter));
+        filter = eval_in_R(e, g_naryn->env());
     }
 
-    SEXP res = eval_in_R(e, g_naryn->env());
-    rprotect(e = Rf_lang2(Rf_install(".emr_filter"), res));
-    return eval_in_R(e, g_naryn->env());
+    rprotect(res = Rf_lang3(Rf_install("&"), res, filter));
+    return res;
 }
 
 void NRTrackExprScanner::create_expr_iterator(IteratorWithFilter *itr, SEXP riterator, bool keepref, const NRTrackExpressionVars &vars,
