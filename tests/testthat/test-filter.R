@@ -1921,3 +1921,37 @@ test_that("a negated filter that has ended does not select points", {
     }
     expect_equal(emr_extract("t_p", stime = 6, etime = 15, filter = "!(fb | !fa)")$id, ids)
 })
+
+# ids 1-3 at the hours 0-20
+load_points_db <- function(env = parent.frame()) {
+    load_vtrack_filter_db(env)
+    ids <- emr_track.ids("t_all")$id[1:3]
+    emr_track.import("t_points", space = "global", categorical = TRUE, src = data.frame(id = rep(ids, each = 21), time = 0:20, value = 1))
+    ids
+}
+
+test_that("filter by a table of time intervals selects the points of all the ids", {
+    ids <- load_points_db()
+    intervs <- data.frame(stime = c(3, 15), etime = c(5, 18))
+    inside <- c(3:5, 15:18)
+    points <- function(filter) emr_extract("1", iterator = "t_points", filter = filter, names = "v")
+    expect_equal(points("intervs")$time, rep(inside, 3))
+    expect_equal(points("!intervs")$time, rep(setdiff(0:20, inside), 3))
+})
+
+test_that("filter by a table of id-time intervals respects the subset and the time scope", {
+    ids <- load_points_db()
+    intervs <- data.frame(id = ids[c(1, 2, 3)], stime = 10, etime = 12)
+    points <- function(...) emr_extract("1", ..., names = "v")
+    expect_equal(NROW(points(iterator = intervs, stime = 0, etime = 5)), 0)
+    expect_equal(NROW(points(iterator = "t_points", stime = 0, etime = 5, filter = "intervs")), 0)
+    expect_equal(points(iterator = "t_points", filter = "intervs")$time, rep(10:12, 3))
+
+    # an excluded id has another interval, and the id that follows it is outside of the subset
+    withr::local_options(emr_multitasking = FALSE)
+    withr::defer(emr_db.subset(NULL))
+    emr_db.subset(data.frame(id = ids[c(1, 3)]), 1, FALSE)
+    intervs <- data.frame(id = ids[c(1, 1, 3)], stime = c(3, 10, 3), etime = c(4, 11, 4))
+    excluded <- data.frame(id = ids[1])
+    expect_equal(points(iterator = intervs, stime = 0, etime = 20, filter = "!excluded")$id, rep(ids[3], 2))
+})

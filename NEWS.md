@@ -79,6 +79,8 @@
 * Missing values in the breaks of `emr_dist` and `emr_cor` are an error. **Infinite breaks give the right counts**: `emr_dist` with breaks such as `c(-Inf, 0, Inf)` or `c(0, Inf)` put the values in a wrong bin or in none.
 * `emr_summary`, `emr_cor` and the functions `lm.slope` and `lm.intercept` of virtual tracks no longer lose precision when the values are much larger than their standard deviation. `emr_summary("track + 1e9")` returned a standard deviation of `NaN`.
 * Fixed `!filter` as a part of a filter with `|`, such as `f1 | !f2`. **It could select points that pass neither side**, after the last point that the negated filter excludes.
+* Fixed a data frame of time intervals (`stime`, `etime`) used as a filter or together with one. **The points of all the ids but the first ones were missing**, or selected if the filter was negated.
+* Fixed a data frame of id-time intervals used as a filter or together with one: points outside of `stime` and `etime` were returned when none of the intervals overlaps them, and with a subset of ids a negated filter could return points of an id that it excludes.
 
 # naryn 2.7.5
 
