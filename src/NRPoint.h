@@ -70,10 +70,13 @@ void NRPoint::convert_rpoints_vals(SEXP rsrc, EMRTrackData<T> &data, const char 
 
     unsigned num_points = (unsigned)Rf_length(rcol[ID]);
 
+    // whole numbers may come with a rounding error, such as 0.1 * 3 * 10
+    auto whole = [](double v) { return fabs(v - round(v)) <= 1e-6 ? round(v) : v; };
+
     for (unsigned i = 0; i < num_points; ++i) {
-        double id = Rf_isReal(rcol[ID]) ? REAL(rcol[ID])[i] : INTEGER(rcol[ID])[i];
-        double hour = Rf_isReal(rcol[TIME]) ? REAL(rcol[TIME])[i] : INTEGER(rcol[TIME])[i];
-        double ref = !ref_used ? -1 : Rf_isReal(rcol[REF]) ? REAL(rcol[REF])[i] : INTEGER(rcol[REF])[i];
+        double id = whole(Rf_isReal(rcol[ID]) ? REAL(rcol[ID])[i] : INTEGER(rcol[ID])[i]);
+        double hour = whole(Rf_isReal(rcol[TIME]) ? REAL(rcol[TIME])[i] : INTEGER(rcol[TIME])[i]);
+        double ref = whole(!ref_used ? -1 : Rf_isReal(rcol[REF]) ? REAL(rcol[REF])[i] : INTEGER(rcol[REF])[i]);
         T val = (T)(Rf_isReal(rcol[VALUE]) ? REAL(rcol[VALUE])[i] : INTEGER(rcol[VALUE])[i]);
 
         // written so that NaN does not pass

@@ -256,6 +256,20 @@ test_that("ids, times and references out of range are refused", {
     expect_equal(emr_track.info("temp_track")$num.vals, 3)
 })
 
+test_that("ids, times and references of a data frame may have a rounding error", {
+    id <- emr_track.ids("track1")$id[1]
+    err <- 0.1 * 3 * 10 - 3
+    expect_true(err != 0)
+    withr::defer(emr_track.rm("temp_track", force = TRUE))
+    for (sign in c(1, -1)) {
+        src <- data.frame(id = id + sign * 1e-7, time = 3 + sign * err, ref = 2 + sign * err, value = 1)
+        emr_track.import("temp_track", "global", categorical = FALSE, src = src, override = TRUE)
+        res <- emr_extract("temp_track", keepref = TRUE)
+        expect_equal(unlist(res[c("id", "time", "ref")], use.names = FALSE), c(id, 3, 2))
+    }
+    expect_error(emr_track.addto("temp_track", data.frame(id = id, time = 3.001, value = 1)), "Invalid time, row 1")
+})
+
 test_that("an invalid last line is refused also without a new line at its end", {
     fn <- tempfile()
     withr::defer(if (emr_track.exists("temp_track")) emr_track.rm("temp_track", force = TRUE))
