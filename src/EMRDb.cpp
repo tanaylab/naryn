@@ -591,7 +591,7 @@ void EMRDb::clear_ids_subset(bool warn) {
 
 void EMRDb::ids_subset(vector<unsigned> &ids, const char *src, double fraction,
                        bool complementary) {
-    if (fraction < 0 || fraction > 1)
+    if (!(fraction >= 0 && fraction <= 1)) // NaN is refused too
         verror("Invalid value of fraction, must be in [0,1] range.");
 
     if ((fraction == 1 && complementary) || (fraction == 0 && !complementary))

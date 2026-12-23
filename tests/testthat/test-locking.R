@@ -929,3 +929,12 @@ test_that("a truncated file of a logical track is refused", {
     expect_warning(emr_db.connect(db), "Invalid format of file .*logical_tracks")
     expect_setequal(emr_track.logical.ls(), c("l", "m"))
 })
+
+test_that("a fraction that is not a number is refused", {
+    fresh_db("lock_db_subset_nan")
+    for (fraction in c(NaN, NA_real_, Inf, -Inf, 1.1, -0.1)) {
+        res <- in_other_process(tryCatch(emr_db.subset("ta", fraction, FALSE), error = conditionMessage))
+        expect_match(res, "Invalid value of fraction")
+    }
+})
+
