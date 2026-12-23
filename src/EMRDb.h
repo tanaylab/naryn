@@ -176,6 +176,10 @@ public:
     // Writes the track file and adds the track to the db
     void write_track(const string &track, const string &db_id, bool categorical, EMRTrackData<float> &data, bool override);
 
+    // Removes the variables that an earlier track left behind, before a new track of the same name is
+    // created in the db. The db must be locked (see lock_tracks).
+    void remove_leftover_vars(const string &db_id, const string &track);
+
     // The attributes of the dbs must be locked (see lock_tracks)
     void remove_track_attrs(const string &db_id, const string &track);
     void move_track_attrs(const string &src_db_id, const string &src_track, const string &tgt_db_id, const string &tgt_track);

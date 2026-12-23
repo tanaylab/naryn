@@ -110,6 +110,7 @@ SEXP emr_track_mv(SEXP _srctrack, SEXP _tgttrack, SEXP _db_id, SEXP _envir)
             verror("Track %s already exists in db %s", tgt_trackname, db_id.c_str());
 
         vdebug("Moving track file %s to %s\n", src_track_info->filename.c_str(), tgt_fname.c_str());
+        g_db->remove_leftover_vars(db_id, tgt_trackname);
         FileUtils::move_file(src_track_info->filename.c_str(), tgt_fname.c_str());
 
         if (mv_to_override) {

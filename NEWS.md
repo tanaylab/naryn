@@ -38,6 +38,7 @@
 * Using a logical track whose source does not exist is an error. It crashed the session.
 * `emr_db.subset` refuses a `fraction` that is `NaN` or `NA`. It crashed the session.
 * Logical tracks can be created in a db that version 2.7.5 created, without calling `emr_db.reload` first.
+* A new track, or a track that is moved to a new name, does not get the variables that an earlier track of this name left behind. Overwriting a track and adding to it keep its variables, as before.
 * All the sessions that write to a db should use this version: an older one can still overwrite the changes of others.
 * Fixed `emr_track.percentile` for integer values: it returned `NaN`.
 * A filter without `val` on a virtual track selects the points at which the virtual track has at least one record: `params` and `keepref` of the virtual track are respected, and `time.shift` of the filter is always added to the one of the virtual track (also with `val`), even when they are equal. **Such filters can now select other points than before.**

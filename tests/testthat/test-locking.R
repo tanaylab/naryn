@@ -938,6 +938,50 @@ test_that("a fraction that is not a number is refused", {
     }
 })
 
+test_that("a new track has no variables, and a track that is changed keeps them", {
+    dbs <- fresh_db_pair("lock_db_leftover_vars")
+    leftover <- function(track, db = dbs[1]) {
+        for (dir in file.path(db, paste0(".", track, c(".var", ".pyvar")))) {
+            dir.create(file.path(dir, "sub"), recursive = TRUE)
+            saveRDS(1, file.path(dir, "old"))
+        }
+    }
+    lapply(c("imported", "created", "moved"), leftover)
+    lapply(c("imported", "source"), leftover, db = dbs[2])
+
+    import_track("imported")
+    emr_track.create("created", "global", FALSE, "ta")
+    import_track("source")
+    emr_track.var.set("source", "x", 1)
+    emr_track.mv("source", "moved")
+
+    expect_equal(emr_track.var.ls("imported"), character())
+    expect_equal(emr_track.var.ls("created"), character())
+    expect_equal(emr_track.var.ls("moved"), "x")
+    expect_equal(list.files(dbs[1], "pyvar$", all.files = TRUE), character())
+
+    emr_track.var.set("imported", "x", 1)
+    import_track("imported", 1:2, override = TRUE)
+    expect_equal(emr_track.var.ls("imported"), "x")
+    emr_track.create("imported", "global", TRUE, "imported", override = TRUE)
+    expect_equal(emr_track.var.ls("imported"), "x")
+    emr_track.addto("imported", data.frame(id = 3, time = 1, value = 1))
+    expect_equal(emr_track.var.get("imported", "x"), 1)
+
+    # a track that hides the one of another db is a new one, and leaves the variables of the other
+    import_track("imported", 1:3, space = dbs[2], override = TRUE)
+    expect_equal(emr_track.var.ls("imported"), character())
+    emr_track.rm("imported", force = TRUE)
+    expect_equal(emr_track.var.ls("imported"), "x")
+
+    # documented: the variables of a logical track may be kept for a new one of the same name
+    emr_track.logical.create("l", "ta")
+    emr_track.var.set("l", "x", 1)
+    emr_track.logical.rm("l", force = TRUE, rm_vars = FALSE)
+    emr_track.logical.create("l", "ta")
+    expect_equal(emr_track.var.ls("l"), "x")
+})
+
 test_that("a logical track is created in a db of an older version that has no directory for them", {
     db <- fresh_db("lock_db_no_logical_dir")
     unlink(file.path(db, "logical"), recursive = TRUE)

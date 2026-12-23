@@ -1046,11 +1046,18 @@ void EMRDb::write_track(const string &track, const string &db_id, bool categoric
         // the caller checked them.
         locks = lock_tracks({db_id}, false);
         has_overlap = check_track_write(track, db_id, override);
+        if (access(filename.c_str(), F_OK) && errno == ENOENT)
+            remove_leftover_vars(db_id, track);
     });
 
     if (has_overlap)
         unload_track(track.c_str(), true, true);
     load_track(track.c_str(), db_id);
+}
+
+void EMRDb::remove_leftover_vars(const string &db_id, const string &track) {
+    for (const char *ext : {".var", ".pyvar"}) // variables of R and of Python
+        FileUtils::remove_dir((db_id + "/." + track + ext).c_str());
 }
 
 void EMRDb::validate_rootdirs(const vector<string>& rootdirs){

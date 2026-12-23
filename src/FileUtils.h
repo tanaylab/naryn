@@ -12,6 +12,10 @@ namespace FileUtils {
     // Throws TGLException on error, TGLException::code contains errno.
     void move_file(const char *src, const char *tgt);
 
+    // Removes a directory with all that is in it. Does nothing if there is no such directory.
+    // Throws TGLException on error, TGLException::code contains errno.
+    void remove_dir(const char *path);
+
     // Replaces tgt in a single step: calls writer() with a staging path in tgt's own directory,
     // then renames that file into place. A concurrent reader therefore sees either the complete
     // previous file or the complete new one, never a partial or absent one.

@@ -1,5 +1,6 @@
 #include <errno.h>
 #include <fcntl.h>
+#include <ftw.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -73,6 +74,14 @@ void FileUtils::move_file(const char *src, const char *tgt) {
         } else
             TGLError(errno, "Error moving file %s to %s: %s\n", src, tgt, strerror(errno));
     }
+}
+
+void FileUtils::remove_dir(const char *path) {
+    // the contents of a directory come before it, and links are not followed
+    auto remove_entry = [](const char *entry, const struct stat *, int, struct FTW *) { return remove(entry); };
+
+    if (nftw(path, remove_entry, 16, FTW_DEPTH | FTW_PHYS) && errno != ENOENT)
+        TGLError(errno, "Error removing directory %s: %s", path, strerror(errno));
 }
 
 void FileUtils::atomic_write(const char *tgt, const std::function<void(const char *)> &writer) {
