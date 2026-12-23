@@ -20,7 +20,8 @@ extern "C" {
 // strings at m_logical_track_names;
 SEXP emr_create_logical(SEXP _track, SEXP _src, SEXP _values, SEXP _update, SEXP _envir) {
     try {
-        Naryn naryn(_envir, Rf_asLogical(_update));
+        // refreshed also without an update, in order not to overwrite a track that another session created
+        Naryn naryn(_envir);
 
         if (!g_db)
             verror("Database was not loaded. Please call emr_db.connect.");

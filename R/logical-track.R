@@ -30,6 +30,7 @@
 #' @param src name of the physical tracks for each logical \code{track}
 #' @param values vector of selected values. When creating multiple logical tracks at once
 #' - \code{values} should be a list of vectors (with one vector of values for each logical track).
+#' The values must be whole numbers. If \code{NULL} - the logical track has all the values of \code{src}.
 #' @return None.
 #'
 #' @examples
@@ -62,6 +63,9 @@ emr_track.logical.create <- function(track, src, values = NULL) {
         if (length(track) != length(values)) {
             stop("Number of tracks is not equal to the number of entries in the values list", call. = FALSE)
         }
+        for (v in values) {
+            check_logical_track_values(v)
+        }
         change_logical_tracks(track, purrr::pwalk(list(track, src, values), function(tr, sr, v) {
             .emr_call("emr_create_logical", tr, sr, v, FALSE, .emr_env(), silent = TRUE)
         }))
@@ -72,7 +76,24 @@ emr_track.logical.create <- function(track, src, values = NULL) {
             }
             values <- unlist(values)
         }
+        check_logical_track_values(values)
         .emr_call("emr_create_logical", track, src, values, TRUE, .emr_env(), silent = TRUE)
+    }
+}
+
+# The values are stored as integers. No values at all would make the logical track an alias of its source
+check_logical_track_values <- function(values) {
+    if (is.null(values)) {
+        return(invisible())
+    }
+    if (!is.numeric(values)) {
+        stop("invalid values parameter (it is not numeric)", call. = FALSE)
+    }
+    if (length(values) == 0) {
+        stop("invalid values parameter (it is empty). Use NULL for a logical track with all the values of the source", call. = FALSE)
+    }
+    if (anyNA(values) || any(values != round(values) | abs(values) > .Machine$integer.max)) {
+        stop("invalid values parameter (the values must be whole numbers in the range of integers)", call. = FALSE)
     }
 }
 
@@ -129,7 +150,8 @@ recreate_logical_track <- function(track, new_track, new_source) {
     values <- emr_track.logical.info(track)$values
     attrs <- emr_track.attr.export(track)
     emr_track.logical.rm(track, force = TRUE, rm_vars = FALSE)
-    emr_track.logical.create(new_track, new_source, values)
+    # not emr_track.logical.create, which refuses the NA values that older versions stored
+    .emr_call("emr_create_logical", new_track, new_source, values, TRUE, .emr_env(), silent = TRUE)
     if (nrow(attrs) > 0) {
         emr_track.attr.set(rep(new_track, nrow(attrs)), attrs$attr, attrs$value)
     }

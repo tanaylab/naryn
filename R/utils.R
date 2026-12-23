@@ -1,5 +1,11 @@
 # 'silent' is not used, it is here so that it is not passed to .Call as an argument of the C++ function
 .emr_call <- function(..., silent = FALSE) {
+    # the C++ code creates filters for logical tracks with values
+    orig_filters <- names(.naryn$EMR_FILTERS)
+    on.exit(purrr::walk(
+        setdiff(grep("^logical_filter_", names(.naryn$EMR_FILTERS), value = TRUE), orig_filters),
+        emr_filter.rm
+    ))
     tryCatch(
         {
             res <- .Call(...)

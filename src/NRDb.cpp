@@ -116,6 +116,9 @@ SEXP emr_db_subset(SEXP _src, SEXP _fraction, SEXP _complementary,
 
                 if (logical_track) {
                     track = g_db->track(logical_track->source.c_str());
+                }
+
+                if (logical_track && logical_track->has_values()) {
                     unordered_set<double> vals(logical_track->values.begin(),
                                                logical_track->values.end());
                     track->ids(ids, vals);

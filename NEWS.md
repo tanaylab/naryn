@@ -52,6 +52,12 @@
 * After `emr_db.reload` fails no db is connected, and `emr_db.ls` says so. The functions of the entries fail then with "Database root directory is not set".
 * `emr_track.dbs` returns every db once, in the order of the connection, also after connecting to the same dbs in another order.
 * A track that exists in several dbs no longer disappears when its file is removed from the last of them by another session, or by hand before `emr_db.reload`. It is taken from the previous db.
+* Fixed a crash after an error in `emr_track.info` of a logical track.
+* `emr_track.logical.create` of several tracks no longer overwrites a logical track that another session created. Values which are not whole numbers in the range of integers, and an empty vector of values, are refused before anything is written.
+* Fixed `emr_db.subset` on a logical track without values, and `emr_track.info` on logical tracks: a minimum or maximum of 0 was `NaN`, unique values were counted as integers, and the limits were wrong when there are no records.
+* Queries on logical tracks with values no longer leave filters in `emr_filter.ls`.
+* `emr_track.addto` works on logical tracks without values.
+* `emr_track.readonly` returns `TRUE` for a logical track whose source is read-only, as documented. `emr_track.addto`, `emr_track.mv`, `emr_track.rm`, `emr_track.var.set` and `emr_track.var.rm` refuse such a logical track.
 
 # naryn 2.7.5
 

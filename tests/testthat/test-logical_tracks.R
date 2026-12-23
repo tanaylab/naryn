@@ -2004,3 +2004,127 @@ test_that("logical tracks are reloaded after switching dbs", {
     emr_db.connect(first_db)
     expect_equal(emr_track.logical.ls(), "l1")
 })
+
+test_that("an error in emr_track.info of a logical track keeps the db", {
+    withr::defer(clean_logical_tracks())
+    emr_track.logical.create("l1", "ph1", c(15, 16))
+    info <- emr_track.info("l1")
+
+    # in another process, since the session crashed
+    db <- get("EMR_GROOT", envir = .naryn)
+    res <- callr::r(function(db, lib_paths) {
+        .libPaths(lib_paths)
+        library(naryn)
+        emr_call <- getFromNamespace(".emr_call", "naryn")
+        emr_db.connect(db)
+        failed <- function(dir, filter = NULL) {
+            tryCatch(
+                emr_call("emr_logical_track_user_info", "l1", "ph1", NULL, NULL, "ph1", TRUE, filter, dir, getFromNamespace(".emr_env", "naryn")()),
+                error = conditionMessage
+            )
+        }
+        list(failed("/no/such/dir"), failed(db, quote(no_such_filter)), emr_track.info("l1")$num.vals)
+    }, list(db, .libPaths()))
+    expect_match(res[[1]], "/no/such/dir")
+    expect_match(res[[2]], "no_such_filter")
+    expect_equal(res[[3]], info$num.vals)
+})
+
+test_that("emr_track.logical.create of several tracks refuses a track that another session created", {
+    withr::defer(clean_logical_tracks())
+    emr_track.logical.create("l1", "ph1", 15)
+    db <- get("EMR_GROOT", envir = .naryn)
+    callr::r(function(db, lib_paths) {
+        .libPaths(lib_paths)
+        naryn::emr_db.connect(db)
+        naryn::emr_track.logical.create("theirs", "ph1", 15)
+    }, list(db, .libPaths()))
+    expect_error(emr_track.logical.create(c("theirs", "mine"), c("ph1", "ph1"), list(16, 16)), "Track theirs already exists")
+    expect_equal(emr_track.logical.info("theirs")$values, 15)
+    expect_false(emr_track.logical.exists("mine"))
+})
+
+test_that("emr_track.logical.create refuses values which cannot be stored", {
+    withr::defer(clean_logical_tracks())
+    for (values in list(numeric(0), 250.9, c(250, NA), NA_real_, NaN, Inf, 3e9, NA, "a")) {
+        expect_error(emr_track.logical.create("l1", "ph1", values), "invalid values parameter")
+        expect_error(emr_track.logical.create(c("l1", "l2"), c("ph1", "ph1"), list(15, values)), "invalid values parameter")
+        expect_equal(emr_track.logical.ls(), character(0))
+        expect_false(file.exists(logical_track_path("l1")))
+    }
+    emr_track.logical.create(c("l1", "l2"), c("ph1", "ph1"), list(NULL, c(-1, 15)))
+    logical_track_ok("l1", "ph1")
+    logical_track_ok("l2", "ph1", c(-1, 15))
+})
+
+test_that("emr_track.info of a logical track is the same as of a physical track with its records", {
+    withr::defer(clean_logical_tracks())
+    df <- data.frame(id = emr_track.ids("track0")$id[1:4], time = 1:4, value = c(0, 0.5, 1.2, 1.4))
+    emr_track.import("p_num", "global", categorical = FALSE, src = df)
+    emr_track.import("p_cat", "global", categorical = TRUE, src = dplyr::mutate(df, value = 0:3))
+    emr_track.import("p_zero", "global", categorical = TRUE, src = dplyr::mutate(df[1, ], value = 0))
+    emr_track.import("p_none", "global", categorical = TRUE, src = df[0, ])
+    withr::defer(emr_track.rm(c("p_num", "p_cat", "p_zero", "p_none"), force = TRUE))
+    emr_track.logical.create(c("l_num", "l_cat", "l_zero", "l_none"), c("p_num", rep("p_cat", 3)), list(NULL, NULL, 0, 17))
+
+    fields <- c("num.vals", "num.unique.vals", "min.val", "max.val", "min.id", "max.id", "min.time", "max.time")
+    for (track in c("num", "cat", "zero", "none")) {
+        expect_equal(emr_track.info(paste0("l_", track))[fields], emr_track.info(paste0("p_", track))[fields])
+    }
+})
+
+test_that("queries on logical tracks do not leave filters", {
+    withr::defer(clean_logical_tracks())
+    emr_filter.clear()
+    emr_vtrack.clear()
+    emr_track.logical.create("l1", "ph1", c(15, 16))
+    emr_vtrack.create("vt", "l1")
+    ids <- emr_track.ids("ph1")
+
+    emr_extract("l1")
+    emr_extract("vt")
+    emr_extract("track0", iterator = "l1")
+    emr_screen("l1 > 15")
+    emr_summary("l1")
+    emr_quantiles("l1")
+    emr_dist("l1", c(14, 15, 16))
+    emr_cor("l1", c(14, 15, 16), cor.exprs = "l1")
+    emr_ids_coverage(ids, "l1", stime = 1)
+    emr_ids_vals_coverage(ids, "l1")
+    emr_track.create("l1_copy", "global", categorical = FALSE, expr = "l1")
+    emr_track.rm("l1_copy", force = TRUE)
+    emr_track.info("l1")
+    expect_error(emr_extract("l1 + no_such_variable"))
+    expect_error(emr_extract("l1", filter = "no_such_filter"), "no_such_filter")
+    expect_equal(emr_filter.ls(), character(0))
+})
+
+test_that("emr_track.addto works on a logical track without values", {
+    withr::defer(clean_logical_tracks())
+    df <- data.frame(id = emr_track.ids("track0")$id[1:2], time = 1:2, value = c(5, 6))
+    emr_track.import("p1", "global", categorical = TRUE, src = df[1, ])
+    withr::defer(emr_track.rm("p1", force = TRUE))
+    emr_track.logical.create(c("l1", "l5"), c("p1", "p1"), list(NULL, 5))
+    emr_track.addto("l1", df[2, ], force = TRUE)
+    expect_equal(emr_extract("p1", names = "value")[, c("id", "time", "value")], df)
+    expect_error(emr_track.addto("l5", df[2, ], force = TRUE), "not part of the logical track")
+})
+
+test_that("a logical track is read-only when its source is", {
+    withr::defer(clean_logical_tracks())
+    df <- data.frame(id = emr_track.ids("track0")$id[1:2], time = 1:2, value = c(5, 6))
+    emr_track.import("p1", "global", categorical = TRUE, src = df)
+    withr::defer(emr_track.rm("p1", force = TRUE))
+    emr_track.logical.create("l1", "p1")
+
+    emr_track.readonly("p1", TRUE)
+    withr::defer(emr_track.readonly("p1", FALSE))
+    expect_true(emr_track.readonly("l1"))
+    expect_error(emr_track.addto("l1", df, force = TRUE), 'Cannot add data to track l1: its source track \\("p1"\\) is read-only')
+
+    emr_track.readonly("p1", FALSE)
+    expect_false(emr_track.readonly("l1"))
+    emr_track.readonly("l1", TRUE)
+    expect_true(emr_track.readonly("l1"))
+    expect_false(emr_track.readonly("p1"))
+})
