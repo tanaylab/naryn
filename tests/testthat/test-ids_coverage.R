@@ -55,3 +55,45 @@ test_that("emr_ids_vals_coverage works with emr_extract df and a filter", {
 test_that("emr_ids_vals_coverage works with track name and filter", {
     expect_regression(emr_ids_vals_coverage("track5", c("track7", "track6"), filter = "track1"), "ids_coverage.5")
 })
+
+test_that("ids can be given as a logical track", {
+    emr_track.logical.create("l_ids", "track7", c(1, 2))
+    withr::defer(emr_track.logical.rm("l_ids", force = TRUE))
+    ids <- emr_track.ids("l_ids")
+
+    expect_equal(emr_ids_coverage("l_ids", c("track7", "track6")), emr_ids_coverage(ids, c("track7", "track6")))
+    expect_equal(emr_ids_coverage("l_ids", c("l_ids", "track6")), emr_ids_coverage(ids, c("l_ids", "track6")))
+    expect_equal(emr_ids_vals_coverage("l_ids", c("track7", "l_ids")), emr_ids_vals_coverage(ids, c("track7", "l_ids")))
+})
+
+test_that("the filter of a coverage can be a local data frame", {
+    emr_track.logical.create("l_cov", "track7", c(1, 2))
+    emr_vtrack.create("v_cov", "track7", func = "exists", params = 1)
+    emr_filter.create("f_cov", "v_cov")
+    withr::defer({
+        emr_track.logical.rm("l_cov", force = TRUE)
+        emr_filter.rm("f_cov")
+        emr_vtrack.rm("v_cov")
+    })
+    ids <- data.frame(id = 0:200)
+
+    with_local <- function(fun, tracks, filter) {
+        local_ids <- data.frame(id = 0:50)
+        res <- fun(ids, tracks, filter = filter)
+        expect_equal(ls(all.names = TRUE), c("filter", "fun", "local_ids", "res", "tracks"))
+        res
+    }
+    with_global <- function(fun, tracks, filter) {
+        assign("global_ids", data.frame(id = 0:50), envir = globalenv())
+        withr::defer(rm("global_ids", envir = globalenv()))
+        fun(ids, tracks, filter = sub("local_ids", "global_ids", filter))
+    }
+
+    for (fun in list(emr_ids_coverage, emr_ids_vals_coverage)) {
+        # a logical track and several tracks with a filter on a virtual track call the function again
+        expect_equal(with_local(fun, "l_cov", "local_ids"), with_global(fun, "l_cov", "local_ids"))
+        for (tracks in list("track7", c("track7", "l_cov"))) {
+            expect_equal(with_local(fun, tracks, "local_ids & f_cov"), with_global(fun, tracks, "local_ids & f_cov"))
+        }
+    }
+})

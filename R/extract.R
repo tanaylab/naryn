@@ -331,19 +331,22 @@ emr_ids_coverage <- function(ids, tracks, stime = NULL, etime = NULL, filter = N
     }
     .emr_checkroot()
 
+    # the filter may use variables of the caller: the calls of this function to itself are made from there
+    caller_env <- parent.frame()
+
     query_vt_f <- .emr_detect_vtrack_filters(filter)
     has_vtrack_filters <- length(query_vt_f$vtrack_filters) > 0 || length(query_vt_f$explicit_vtracks) > 0
 
     # If we have virtual track filters, we run 'emr_ids_coverage' on each track separately
     if (length(tracks) > 1 && has_vtrack_filters) {
         res <- purrr::map(tracks, ~
-            emr_ids_coverage(
+            do.call(emr_ids_coverage, list(
                 ids,
                 .x,
                 stime = stime,
                 etime = etime,
                 filter = filter
-            )) %>% purrr::flatten_dbl()
+            ), envir = caller_env)) %>% purrr::flatten_dbl()
 
         return(res)
     }
@@ -362,19 +365,23 @@ emr_ids_coverage <- function(ids, tracks, stime = NULL, etime = NULL, filter = N
         if (emr_track.logical.exists(track)) {
             ltrack <- emr_track.logical.info(track)
             res_logical[[track]] <-
-                emr_ids_coverage(
+                do.call(emr_ids_coverage, list(
                     ids,
                     ltrack$source,
                     filter = .create_logical_track_filter(track, filter),
                     stime = stime,
                     etime = etime
-                )[[1]]
+                ), envir = caller_env)[[1]]
         }
     }
 
     tracks <- tracks[!(tracks %in% names(res_logical))]
 
     if (length(tracks) > 0) {
+        if (is.character(ids) && length(ids) == 1 && emr_track.logical.exists(ids)) {
+            ids <- emr_track.ids(ids)
+        }
+
         if (is.null(stime) && is.null(etime) && is.null(filter)) {
             res <- .emr_call("emr_ids_dist", ids, tracks, .emr_env())
         } else {
@@ -386,11 +393,7 @@ emr_ids_coverage <- function(ids, tracks, stime = NULL, etime = NULL, filter = N
             }
 
             if (is.character(ids)) { # ids is a name of the track
-                track_ids <- emr_track.ids(ids)
-                assign(filter_name, track_ids, envir = parent.frame())
-                if (emr_track.logical.exists(ids)) {
-                    ids <- track_ids
-                }
+                assign(filter_name, emr_track.ids(ids), envir = parent.frame())
             } else {
                 assign(filter_name, data.frame(id = unique(ids$id)), envir = parent.frame())
             }
@@ -448,19 +451,22 @@ emr_ids_vals_coverage <- function(ids, tracks, stime = NULL, etime = NULL, filte
     }
     .emr_checkroot()
 
+    # the filter may use variables of the caller: the calls of this function to itself are made from there
+    caller_env <- parent.frame()
+
     query_vt_f <- .emr_detect_vtrack_filters(filter)
     has_vtrack_filters <- length(query_vt_f$vtrack_filters) > 0 || length(query_vt_f$explicit_vtracks) > 0
 
     # If we have virtual track filters, we run 'emr_ids_coverage' on each track separately
     if (length(tracks) > 1 && has_vtrack_filters) {
         res <- purrr::map_dfr(tracks, ~
-            emr_ids_vals_coverage(
+            do.call(emr_ids_vals_coverage, list(
                 ids,
                 .x,
                 stime = stime,
                 etime = etime,
                 filter = filter
-            ))
+            ), envir = caller_env))
 
         return(res)
     }
@@ -480,13 +486,13 @@ emr_ids_vals_coverage <- function(ids, tracks, stime = NULL, etime = NULL, filte
     if (length(logical_tracks) > 0) {
         res_logical <- purrr::map_dfr(logical_tracks, function(track) {
             ltrack <- emr_track.logical.info(track)
-            res <- emr_ids_vals_coverage(
+            res <- do.call(emr_ids_vals_coverage, list(
                 ids,
                 ltrack$source,
                 filter = .create_logical_track_filter(track, filter),
                 stime = stime,
                 etime = etime
-            )
+            ), envir = caller_env)
             res$track <- track
             if (!is.null(ltrack$values)) {
                 res <- res %>% dplyr::filter(val %in% ltrack$values)
