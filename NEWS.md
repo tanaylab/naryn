@@ -47,6 +47,8 @@
 * Entries are no longer listed, nor written back by the next change, after `entries.yaml` was removed.
 * Connecting to a single db after several ones no longer leaves `.naryn$EMR_UROOT` at the last db of the previous connection.
 * After `emr_db.reload` fails no db is connected, and `emr_db.ls` says so. The functions of the entries fail then with "Database root directory is not set".
+* `emr_track.dbs` returns every db once, in the order of the connection, also after connecting to the same dbs in another order.
+* A track that exists in several dbs no longer disappears when its file is removed from the last of them by another session, or by hand before `emr_db.reload`. It is taken from the previous db.
 
 # naryn 2.7.5
 

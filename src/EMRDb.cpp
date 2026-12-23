@@ -1085,6 +1085,13 @@ void EMRDb::init(const vector<string>& rootdirs, const vector<bool>& dirs_load_o
     m_rootdirs = rootdirs;
     m_load_on_demand = dirs_load_on_demand;
 
+    // TrackInfo::dbs follows the order of the previous connection => have it built again by
+    // loading all the track lists
+    for (auto &track : m_tracks) {
+        track.second.dbs.clear();
+    }
+    m_track_list_ts.clear();
+
     if (do_reload) {
         reload();
     } else {
@@ -1481,10 +1488,15 @@ void EMRDb::load_track_list(string db_id, BufferedFile *_pbf, bool force){
     if (n > 5)
         vdebug("%d tracks kept in memory (only first 5 listed)", n);
 
+    // the dbs that hold a copy of a track that db_id owned and no longer has
+    set<string> next_owners;
+
     // Clear the old tracks
     for (auto itrack = m_tracks.begin(); itrack != m_tracks.end();)
     {   //clear if relevant db, or if overridden
         if ((itrack->second.db_id == db_id) || itrack->second.overridden){
+            if (track_list.find(itrack->first) == track_list.end())
+                next_owners.insert(itrack->second.dbs.begin(), itrack->second.dbs.end());
             delete itrack->second.track;
             itrack = m_tracks.erase(itrack);
         }
@@ -1507,6 +1519,11 @@ void EMRDb::load_track_list(string db_id, BufferedFile *_pbf, bool force){
         }
         m_tracks.insert(track);
         m_track_names[db_id].emplace_back(track.first);
+    }
+
+    // Their lists might have been loaded already, when db_id still owned the track
+    for (const auto &next_owner : next_owners) {
+        load_track_list(next_owner, NULL, true);
     }
 }
 
