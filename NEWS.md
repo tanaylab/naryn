@@ -22,6 +22,7 @@
 * `emr_track.mv` of a logical track keeps its variables, fails if there is a track of the new name (the logical track was removed), and accepts a `space` with upper case letters.
 * Fixed the error message of `emr_track.mv` when the file of the track cannot be moved.
 * All the sessions that write to a db should use this version: an older one can still overwrite the changes of others.
+* Fixed the `stddev` function of virtual tracks. **Its results change for any window with more than two values.** They were too large, the more so the larger the mean of the values: 336.5 instead of 19.6 for 10 values around 1000, and 9.45 instead of 9.44 for 10 values around 5.
 * Fixed `emr_track.percentile` for integer values: it returned `NaN`.
 * A filter without `val` on a virtual track selects the points at which the virtual track has at least one record: `params` and `keepref` of the virtual track are respected, and `time.shift` of the filter is always added to the one of the virtual track (also with `val`), even when they are equal. **Such filters can now select other points than before.**
 * Filters on virtual tracks use `id.map`, and use and keep `keepref`. Fixed combinations of virtual tracks with filters and `time.shift`.

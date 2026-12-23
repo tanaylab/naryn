@@ -118,7 +118,36 @@ test_that("emr_vtrack works", {
 test_that("emr_vtrack works", {
     emr_vtrack.clear()
     emr_vtrack.create("v1", "track0", func = "stddev", time.shift = c(-100, 200))
-    expect_regression(emr_extract("v1", stime = 100, etime = 500), "vtrack.14")
+    res <- emr_extract("v1", stime = 100, etime = 500)
+
+    recs <- emr_extract("track0", names = "val", keepref = TRUE)
+    recs <- split(recs, recs$id)
+    expected <- purrr::map2_dbl(res$id, res$time, ~ {
+        r <- recs[[as.character(.x)]]
+        sd(r$val[r$time >= .y - 100 & r$time <= .y + 200], na.rm = TRUE)
+    })
+    expect_true(sum(!is.na(expected)) > 100)
+    expected[is.na(expected)] <- NaN
+    expect_equal(res$v1, expected, tolerance = 1e-6)
+    expect_regression(res, "vtrack.14.stddev")
+})
+
+test_that("stddev does not depend on the mean and on the number of the values", {
+    withr::defer(emr_vtrack.clear())
+    withr::defer(emr_track.rm("t_sd", force = TRUE))
+    set.seed(60427)
+    for (mean in c(0, 5, 100, 1000)) {
+        for (n in c(1, 2, 3, 10, 50)) {
+            vals <- round(rnorm(n, mean, 15)) # whole numbers are kept exactly in a track
+            if (emr_track.exists("t_sd")) {
+                emr_track.rm("t_sd", force = TRUE)
+            }
+            emr_track.import("t_sd", space = "global", categorical = FALSE, src = data.frame(id = 1, time = seq_len(n), value = vals))
+            emr_vtrack.create("vt_sd", "t_sd", func = "stddev", time.shift = c(0, 1000))
+            res <- emr_extract("vt_sd", iterator = data.frame(id = 1, time = 1))$vt_sd
+            expect_equal(as.numeric(res), if (n == 1) NaN else sd(vals), tolerance = 1e-6, info = paste(mean, n))
+        }
+    }
 })
 
 test_that("emr_vtrack works", {

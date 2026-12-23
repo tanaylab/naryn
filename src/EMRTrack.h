@@ -712,22 +712,22 @@ void EMRTrack::calc_vals(DataFetcher &df, const EMRInterval &interv, const T &sr
         break;
     case STDDEV:
         {
+            // Welford's algorithm: unlike sum(x^2) it does not lose precision when the mean is large
             unsigned num_vs = 0;
-            double sum = 0;
-            double mean_square_sum = 0;
+            double mean = 0;
+            double square_diff_sum = 0;
 
             for (T irec = srec; irec != erec && (int)irec->time().hour() <= interv.etime; ++irec) {
                 if (!std::isnan(irec->v()) && (irec->time().refcount() == interv.refcount || interv.refcount == EMRTimeStamp::NA_REFCOUNT)) {
-                    sum += irec->v();
-                    mean_square_sum += irec->v() * irec->v();
+                    double diff = irec->v() - mean;
                     ++num_vs;
+                    mean += diff / num_vs;
+                    square_diff_sum += diff * (irec->v() - mean);
                 }
             }
 
-            if (num_vs > 1) {
-                double avg = sum / num_vs;
-                df.m_val = sqrt(mean_square_sum / (num_vs - 1) - (avg * avg) * (num_vs / (num_vs - 1)));
-            }
+            if (num_vs > 1)
+                df.m_val = sqrt(square_diff_sum / (num_vs - 1));
             else
                 df.m_val = numeric_limits<double>::quiet_NaN();
         }
