@@ -927,3 +927,21 @@ test_that("a virtual track with a filter sees each record with its own value", {
     emr_vtrack.create("v_own", "dx_own_3", func = "size", filter = "dx_own_3")
     expect_equal(emr_extract("v_own", iterator = points, names = "v")$v, c(1, 1, 0))
 })
+
+test_that("the filter of a virtual track with an id.map sees ids outside of the subset", {
+    emr_track.import("t_map", space = "global", categorical = FALSE, src = data.frame(id = 1:2, time = 5, value = c(7, 42)))
+    withr::defer(emr_track.rm("t_map", force = TRUE))
+    emr_filter.create("f_map", "t_map", val = 42)
+    withr::defer(emr_filter.rm("f_map"))
+    emr_vtrack.create("v_map", "t_map", id.map = data.frame(id1 = 1:2, id2 = 2:1), filter = "f_map")
+    withr::defer(emr_vtrack.rm("v_map"))
+    points <- data.frame(id = 1:2, time = 5)
+    expect_equal(emr_extract("v_map", iterator = points, names = "v")$v, c(42, NaN))
+
+    emr_db.subset(data.frame(id = 1), fraction = 1, complementary = FALSE)
+    withr::defer(emr_db.subset(NULL))
+    res <- emr_extract("v_map", iterator = points, names = "v")
+    expect_equal(res$id, 1)
+    expect_equal(res$v, 42)
+    expect_equal(emr_extract("1", iterator = points, filter = "v_map", names = "v")$id, 1)
+})

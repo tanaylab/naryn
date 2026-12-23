@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <memory>
 #include <unistd.h>
 
 #include "EMRDb.h"
@@ -7,6 +8,17 @@
 #include "NRPoint.h"
 #include "NRTrackExpressionScanner.h"
 #include "NRTrackExpressionVars.h"
+
+// Ignores the current ids subset until the end of the scope
+class IgnoreIdsSubset {
+public:
+    IgnoreIdsSubset() : m_current(const_cast<EMRDb::IdsSubset &>(g_db->ids_subset())) { m_current.swap(m_subset); }
+    ~IgnoreIdsSubset() { m_current.swap(m_subset); }
+
+private:
+    EMRDb::IdsSubset &m_current;
+    EMRDb::IdsSubset  m_subset;
+};
 
 NRTrackExpressionVars::NRTrackExpressionVars()
 {
@@ -342,6 +354,11 @@ void NRTrackExpressionVars::add_vtrack_var(const string &vtrack, SEXP rvtrack, b
 
                 const unsigned from = min(max((int64_t)stime + imanager.sshift + min_shift, (int64_t)0), max_hour);
                 const unsigned to = min(max((int64_t)etime + imanager.eshift + max_shift, (int64_t)0), max_hour);
+
+                // an id of the subset may be mapped to an id outside of it
+                unique_ptr<IgnoreIdsSubset> ignore_subset;
+                if (!imanager.id_map.empty())
+                    ignore_subset.reset(new IgnoreIdsSubset);
 
                 // Not a scan of a track expression: at a record without a reference its value is that of all the
                 // records of the hour.

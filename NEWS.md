@@ -117,6 +117,7 @@
 * `min.val`, `max.val` and `num.unique.vals` of `emr_track.info` on a logical track use the values of its own records. They could be -1 when a record with reference -1 had another record at the same time.
 * `emr_ids_coverage` and `emr_ids_vals_coverage` go only over the own records of a logical track. **They could count ids whose records have other values, or miss ids**, when there were records with reference -1.
 * Removed `.create_logical_track_filter`, an internal function that is no longer used.
+* The `filter` of a virtual track with an `id.map` no longer loses the records of ids which are mapped to but are outside of the current subset.
 
 # naryn 2.7.5
 
