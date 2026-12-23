@@ -46,6 +46,7 @@
 * `emr_track.create` without `override` refuses to overwrite the file of a track that is not in the list of the tracks of the db, as `emr_track.import` does.
 * `emr_track.logical.create` with values fails if another session has just replaced the source with a track that is not categorical.
 * A function in an expression that itself queries the db no longer spoils the values of the tracks and of `EMR_TIME` in this expression (**the result was wrong**, for example with `f(x) + x`, when `f` extracts `x` too). The expressions of the inner query find the variables of the function that calls it, and not the ones of the outer query.
+* The first query after `patients.dob` was changed, or after its db was copied, can use `patients.dob` in the expression, for example in a virtual track for the age. **It crashed the session** or failed.
 * In an expression of a query `patients.dob` cannot be changed. The records that were added after it in the same expression were checked against the old ids.
 * `emr_track.info` of a logical track is an error if another session renames or removes its source at that moment. It crashed the session.
 * Overriding a track of a db that the user cannot write to, and removing or renaming a track in another db while such a db is connected, work. They failed with "Failed opening file" after the file of the track was changed.

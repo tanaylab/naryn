@@ -1485,3 +1485,24 @@ test_that("a logical track whose source is gone can be removed", {
     emr_track.rm("l", force = TRUE)
     expect_equal(emr_track.logical.ls(), character())
 })
+
+test_that("the first query after patients.dob was changed can use it in the expression", {
+    skip_on_cran()
+    db <- fresh_db("lock_db_new_dob")
+    ids <- 1:1000
+    import_track("patients.dob", rep(0, length(ids)))
+    emr_vtrack.create("age", "patients.dob", func = "dt2.earliest", time.shift = c(-100, 0))
+    withr::defer(emr_vtrack.rm("age"))
+    queries <- list(
+        function() emr_dist("age", c(0, 10, 20), iterator = 5, stime = 5, etime = 15),
+        function() emr_extract("age", iterator = 5, stime = 5, etime = 15),
+        function() emr_extract("patients.dob", iterator = "patients.dob"),
+        function() emr_screen("age > 5", iterator = 5, stime = 5, etime = 15)
+    )
+    right <- lapply(queries, function(query) query())
+    for (i in seq_along(queries)) {
+        # the file of the ids is now older than the track
+        Sys.setFileTime(file.path(db, "patients.dob.nrtrack"), Sys.time() + 10 * i)
+        expect_equal(in_other_process(queries[[i]]()), right[[i]])
+    }
+})
