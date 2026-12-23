@@ -265,3 +265,34 @@ test_that("emr_time2char converts time to character format", {
     expected2 <- "2016-09-02"
     expect_equal(emr_time2char(time2, show_hour = FALSE), expected2)
 })
+
+test_that("times survive the conversion to characters and back in any time zone", {
+    # the hours around the change to daylight saving time in the time zones below
+    times <- c(
+        emr_date2time(25, 3, 2016, 0:7), emr_date2time(13, 3, 2016, 0:7),
+        emr_date2time(30, 10, 2016, 0:7), emr_date2time(2, 9, 1938, 7)
+    )
+    for (tz in c("UTC", "Asia/Jerusalem", "America/New_York")) {
+        withr::with_timezone(tz, {
+            expect_equal(emr_char2time(emr_time2char(times, show_hour = TRUE)), times)
+            for (time in times) {
+                expect_equal(emr_char2time(emr_time2char(time, show_hour = TRUE)), time)
+            }
+            expect_equal(emr_char2time(emr_time2char(times)), times - emr_time2hour(times))
+            expect_equal(emr_posix2time(emr_time2posix(times, show_hour = TRUE)), times)
+            expect_equal(emr_posix2time(emr_time2posix(times)), times - emr_time2hour(times))
+        })
+    }
+})
+
+test_that("emr_char2time converts every string in its own format", {
+    day <- emr_date2time(25, 3, 2016)
+    expect_equal(
+        emr_char2time(c("2016-03-25", "2016/03/25 07:00", "2016-03-25 08:00:00", "2016/03/25")),
+        day + c(0, 7, 8, 0)
+    )
+    expect_equal(emr_char2time(factor(c("2016-03-25", "2016-03-25 07:00:00"))), day + c(0, 7))
+    expect_equal(emr_char2time(as.Date("2016-03-25")), day)
+    expect_equal(emr_char2time(emr_time2posix(day + 2, show_hour = TRUE)), day + 2)
+    expect_error(emr_char2time(c("2016-03-25", "savta")), "not in a standard unambiguous format")
+})
