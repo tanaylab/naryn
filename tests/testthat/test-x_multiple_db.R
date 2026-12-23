@@ -821,3 +821,34 @@ test_that("writing under an unregistered copy in a db of higher priority warns",
         "takes priority"
     )
 })
+
+test_that("connecting to a single db forgets the last db of the previous connection", {
+    prev_roots <- .naryn$EMR_ROOTS
+    withr::defer(emr_db.connect(prev_roots))
+
+    emr_db.connect(prev_roots[1:2])
+    expect_equal(.naryn$EMR_UROOT, prev_roots[2])
+    expect_no_warning(emr_db.connect(prev_roots[1]))
+    expect_null(.naryn$EMR_UROOT)
+    src <- data.frame(id = 2, time = 1000, ref = 1, value = 1)
+    expect_error(emr_track.import("single", "user", categorical = TRUE, src = src), "User space root directory is not set")
+})
+
+test_that("no db is connected after emr_db.reload or emr_db.connect fail", {
+    prev_roots <- .naryn$EMR_ROOTS
+    db <- normalizePath(withr::local_tempdir())
+    withr::defer(emr_db.connect(prev_roots))
+
+    emr_db.connect(db)
+    # the list of tracks cannot be replaced by a file
+    unlink(file.path(db, ".naryn"))
+    dir.create(file.path(db, ".naryn", "dir"), recursive = TRUE)
+    expect_no_warning(expect_error(emr_db.reload()))
+    expect_null(emr_db.ls())
+    expect_error(emr_track.ls(), "Database root directory is not set")
+    expect_error(emr_entries.ls(), "Database root directory is not set")
+    expect_error(emr_entries.set("a", 1), "Database root directory is not set")
+
+    expect_no_warning(expect_error(emr_db.connect(db)))
+    expect_null(emr_db.ls())
+})

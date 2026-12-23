@@ -117,10 +117,8 @@ emr_db.connect <- function(db_dirs = NULL, load_on_demand = NULL, do_reload = FA
     # directory in the vector
     assign("EMR_GROOT", db_dirs[1], envir = .naryn)
 
-    # We set the uroot to be the last
-    if (length(db_dirs) > 1) {
-        assign("EMR_UROOT", utils::tail(db_dirs, n = 1), envir = .naryn)
-    }
+    # We set the uroot to be the last. A single db has no uroot
+    assign("EMR_UROOT", if (length(db_dirs) > 1) utils::tail(db_dirs, n = 1), envir = .naryn)
 
     assign("EMR_ROOTS", db_dirs, envir = .naryn)
 
@@ -137,9 +135,7 @@ emr_db.connect <- function(db_dirs = NULL, load_on_demand = NULL, do_reload = FA
         },
         finally = {
             if (!success) {
-                remove("EMR_GROOT", envir = .naryn)
-                remove("EMR_UROOT", envir = .naryn)
-                remove("EMR_ROOTS", envir = .naryn)
+                .naryn$EMR_GROOT <- .naryn$EMR_UROOT <- .naryn$EMR_ROOTS <- NULL
             }
         }
     )
@@ -236,8 +232,8 @@ emr_db.reload <- function() {
         },
         finally = {
             if (!success) {
-                remove("EMR_GROOT", envir = .naryn)
-                remove("EMR_UROOT", envir = .naryn)
+                # the C++ code has closed the db
+                .naryn$EMR_GROOT <- .naryn$EMR_UROOT <- .naryn$EMR_ROOTS <- NULL
             }
         }
     )

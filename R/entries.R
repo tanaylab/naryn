@@ -11,6 +11,7 @@
 #' @export
 emr_entries.reload <- function(db_dir = NULL) {
     if (is.null(db_dir)) {
+        .emr_checkroot()
         db_dir <- emr_db.ls()[1]
     }
 
@@ -137,6 +138,10 @@ update_entries_file <- function(db_dir, entries_file) {
 # Changes the entries of a db: `change` is evaluated under the lock of the entries file, after the
 # entries were read again, so that the changes other sessions made to them are kept.
 change_entries <- function(db_dir, change) {
+    if (is.null(db_dir)) {
+        .emr_checkroot()
+    }
+
     # the file may be a link: it is its target that is locked and replaced
     entries_file <- normalizePath(file.path(db_dir, "entries.yaml"), mustWork = FALSE)
     lock <- .Call("emr_lock_file", entries_file)

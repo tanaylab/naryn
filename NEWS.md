@@ -45,6 +45,8 @@
 * Setting or removing an entry no longer rounds the numbers of the other entries to 7 digits. Numbers are written to `entries.yaml` with 17 digits, e.g. 0.1 as 0.10000000000000001, and are read back as they were.
 * The last entry of `entries.yaml` keeps the new line at its end. It was lost when the entries were read.
 * Entries are no longer listed, nor written back by the next change, after `entries.yaml` was removed.
+* Connecting to a single db after several ones no longer leaves `.naryn$EMR_UROOT` at the last db of the previous connection.
+* After `emr_db.reload` fails no db is connected, and `emr_db.ls` says so. The functions of the entries fail then with "Database root directory is not set".
 
 # naryn 2.7.5
 
