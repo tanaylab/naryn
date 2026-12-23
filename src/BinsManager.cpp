@@ -50,7 +50,8 @@ BinsManager::BinsManager(SEXP _breaks, SEXP _include_lowest, SEXP _right, const 
 
             EMRTrack *track = g_db->track(var->imanager->name.c_str());
 
-            if (!track->is_categorical())
+            // there is no track if the virtual track is over a data frame
+            if (!track || !track->is_categorical())
                 TGLError<BinsManager>("breaks[%d]: breaks can be NULL only when the underyling track is categorical", i + 1);
 
             if (var->imanager->data_fetcher.func() != EMRTrack::VALUE &&

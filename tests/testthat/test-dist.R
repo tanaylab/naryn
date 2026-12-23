@@ -239,3 +239,12 @@ test_that("infinite breaks work", {
         }
     }
 })
+
+test_that("a virtual track over a data frame needs breaks", {
+    withr::defer(emr_vtrack.rm("v_df"))
+    df <- emr_extract("track0", names = "value")
+    for (categorical in c(TRUE, FALSE)) {
+        emr_vtrack.create("v_df", list(df, categorical))
+        expect_error(emr_dist("v_df", NULL, iterator = "track0"), "breaks can be NULL only when")
+    }
+})

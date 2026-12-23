@@ -97,3 +97,13 @@ test_that("the filter of a coverage can be a local data frame", {
         }
     }
 })
+
+test_that("emr_ids_vals_coverage ignores missing values", {
+    withr::defer(emr_track.rm("cat_na", force = TRUE))
+    records <- data.frame(id = c(1, 2, 3, 4, 5, 1, 2), time = 1:7, value = c(1, 2, NaN, 1, NaN, 2, 1))
+    emr_track.import("cat_na", space = "global", categorical = TRUE, src = records)
+    res <- emr_ids_vals_coverage(data.frame(id = 1:5), "cat_na")
+    expect_equal(res$val, c(1, 2))
+    expect_equal(res$count, c(3, 2))
+    expect_equal(as.character(res$track), rep("cat_na", 2))
+})

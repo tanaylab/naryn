@@ -113,6 +113,8 @@
 * A filter with `val` and a single `time.shift` on a virtual track looks at the shifted hour also when it is not a point of the iterator, as a filter on a track does. **Such filters can now select more points than before.** With a window of several hours only the points of the iterator are looked at, and the help page says so.
 * Fixed `emr_track.create` with a filter of several terms on a logical track with values: the filter was evaluated as R code, which was an error or a crash.
 * `emr_track.import` and `emr_track.addto` refuse an invalid last line which has no new line at its end. **It was silently ignored before.**
+* `emr_ids_vals_coverage` ignores the missing values of a categorical track. **Another value was missing from the result**, and the session could crash.
+* `emr_dist` and `emr_cor` fail when the breaks are `NULL` and the virtual track is over a data frame. They crashed the session.
 * Missing values in the breaks of `emr_dist` and `emr_cor` are an error. **Infinite breaks give the right counts**: `emr_dist` with breaks such as `c(-Inf, 0, Inf)` or `c(0, Inf)` put the values in a wrong bin or in none.
 * `emr_summary`, `emr_cor` and the functions `lm.slope` and `lm.intercept` of virtual tracks no longer lose precision when the values are much larger than their standard deviation. `emr_summary("track + 1e9")` returned a standard deviation of `NaN`.
 * Fixed `!filter` as a part of a filter with `|`, such as `f1 | !f2`. **It could select points that pass neither side**, after the last point that the negated filter excludes.

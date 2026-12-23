@@ -223,7 +223,7 @@ SEXP emr_ids_vals_dist(SEXP _ids, SEXP _tracks, SEXP _stime, SEXP _etime, SEXP _
                 double val = scanner.real();
                 uint64_t val_size_t;                
                 memcpy(&val_size_t, &val, sizeof(val));
-                if (val != -1 && ids.find(scanner.point().id) != ids.end() &&
+                if (!std::isnan(val) && val != -1 && ids.find(scanner.point().id) != ids.end() &&
                     idval.find(pair<uint64_t, uint64_t>(val_size_t, (uint64_t)scanner.point().id)) == idval.end())
                 {
                     int64_t val_int64_t;
