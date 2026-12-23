@@ -4,7 +4,9 @@
 #include "EMRPoint.h"
 #include "EMRTrack.h"
 #include "naryn.h"
+#include <cmath>
 #include <cstdint>
+#include <limits>
 
 struct NRPoint {
     enum Errors { BAD_FORMAT, BAD_VALUE };
@@ -69,12 +71,22 @@ void NRPoint::convert_rpoints_vals(SEXP rsrc, EMRTrackData<T> &data, const char 
     unsigned num_points = (unsigned)Rf_length(rcol[ID]);
 
     for (unsigned i = 0; i < num_points; ++i) {
-        unsigned id = (unsigned)(Rf_isReal(rcol[ID]) ? REAL(rcol[ID])[i] : INTEGER(rcol[ID])[i]);
-        EMRTimeStamp::Hour hour = (EMRTimeStamp::Hour)(Rf_isReal(rcol[TIME]) ? REAL(rcol[TIME])[i] : INTEGER(rcol[TIME])[i]);
-        EMRTimeStamp::Refcount ref = ref_used ? (EMRTimeStamp::Refcount)(Rf_isReal(rcol[REF]) ? REAL(rcol[REF])[i] : INTEGER(rcol[REF])[i]) : EMRTimeStamp::NA_REFCOUNT;
+        double id = Rf_isReal(rcol[ID]) ? REAL(rcol[ID])[i] : INTEGER(rcol[ID])[i];
+        double hour = Rf_isReal(rcol[TIME]) ? REAL(rcol[TIME])[i] : INTEGER(rcol[TIME])[i];
+        double ref = !ref_used ? -1 : Rf_isReal(rcol[REF]) ? REAL(rcol[REF])[i] : INTEGER(rcol[REF])[i];
         T val = (T)(Rf_isReal(rcol[VALUE]) ? REAL(rcol[VALUE])[i] : INTEGER(rcol[VALUE])[i]);
 
-        data.add(id, EMRTimeStamp(hour, ref), val);
+        // written so that NaN does not pass
+        if (!(id >= 0 && id <= numeric_limits<int>::max() && id == floor(id)))
+            TGLError<NRPoint>(BAD_VALUE, "%sInvalid id, row %d", error_msg_prefix, i + 1);
+
+        if (!(hour >= 0 && hour <= EMRTimeStamp::MAX_HOUR && hour == floor(hour)))
+            TGLError<NRPoint>(BAD_VALUE, "%sInvalid time, row %d", error_msg_prefix, i + 1);
+
+        if (!(ref >= -1 && ref <= EMRTimeStamp::MAX_REFCOUNT && ref == floor(ref)))
+            TGLError<NRPoint>(BAD_VALUE, "%sInvalid reference, row %d", error_msg_prefix, i + 1);
+
+        data.add((unsigned)id, EMRTimeStamp((EMRTimeStamp::Hour)hour, (EMRTimeStamp::Refcount)(int)ref), val);
     }
 }
 

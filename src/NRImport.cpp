@@ -1,3 +1,4 @@
+#include <limits>
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -71,9 +72,9 @@ SEXP emr_import(SEXP _track, SEXP _db_id, SEXP _categorical, SEXP _src, SEXP _ad
             vector<string> fields;
             int lineno = 0;
             char *endptr;
-            int id;
-            int hour;
-            int ref;
+            long id;
+            long hour;
+            long ref;
             float val;
 
             if (bfile.open(filename, "r")){
@@ -97,11 +98,11 @@ SEXP emr_import(SEXP _track, SEXP _db_id, SEXP _categorical, SEXP _src, SEXP _ad
                 }
 
                 id = strtol(fields[NRPoint::ID].c_str(), &endptr, 10);
-                if (*endptr || id < 0){
+                if (*endptr || id < 0 || id > numeric_limits<int>::max()){
                     verror("%s, line %d: invalid id", filename, lineno);
                 }
                 hour = strtol(fields[NRPoint::TIME].c_str(), &endptr, 10);
-                if (*endptr || hour < 0 || (EMRTimeStamp::Hour)hour > EMRTimeStamp::MAX_HOUR){
+                if (*endptr || hour < 0 || hour > (long)EMRTimeStamp::MAX_HOUR){
                     verror("%s, line %d: invalid time", filename, lineno);
                 }
 
