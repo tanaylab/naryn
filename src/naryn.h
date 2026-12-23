@@ -161,12 +161,6 @@ inline int posix_memalign(void **memptr, uint64_t alignment, uint64_t size) {
 
 #endif
 
-#if defined(__APPLE__)
-inline timespec get_file_mtime(struct stat &st) { return st.st_mtimespec; }
-#else
-inline timespec get_file_mtime(struct stat &st){ return st.st_mtim; }
-#endif
-
 // Define Naryn instance in your main function that is called by R.
 // Naryn should be defined inside "try-catch" statement that catches TGLException.
 // Naryn performs the following actions:

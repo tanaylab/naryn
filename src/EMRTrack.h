@@ -57,7 +57,8 @@ public:
 	virtual ~EMRTrack();
 
     const char *name() const { return m_name.c_str(); }
-    const struct timespec &timestamp() const { return m_timestamp; }
+    const struct timespec &timestamp() const { return m_stamp.mtime; }
+    const FileStamp &stamp() const { return m_stamp; } // of the file that was read
 	TrackType track_type() const { return m_track_type; }
 	DataType data_type() const { return m_data_type; }
 
@@ -201,7 +202,7 @@ protected:
     char           *m_mem{NULL};             // used for an intermediate track built in memory
     void           *m_shmem{MAP_FAILED};
     uint64_t          m_shmem_size;
-    struct timespec m_timestamp;
+    FileStamp       m_stamp;
     string          m_name;
 	TrackType       m_track_type = SPARSE;
 	DataType        m_data_type = DOUBLE;

@@ -62,6 +62,7 @@ extern SEXP emr_track_percentile(SEXP, SEXP, SEXP, SEXP);
 extern SEXP emr_get_tracks_attrs(SEXP, SEXP, SEXP);
 extern SEXP emr_set_track_attr(SEXP, SEXP, SEXP, SEXP);
 extern SEXP emr_lock_file(SEXP);
+extern SEXP emr_track_change_var(SEXP, SEXP, SEXP, SEXP);
 extern SEXP emr_unlock_file(SEXP);
 extern SEXP emr_replace_file(SEXP, SEXP);
 extern SEXP emr_track_dbs(SEXP, SEXP);
@@ -142,6 +143,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"emr_get_tracks_attrs", ENTRY(emr_get_tracks_attrs), 3},
     {"emr_set_track_attr", ENTRY(emr_set_track_attr), 4},
     {"emr_lock_file", ENTRY(emr_lock_file), 1},
+    {"emr_track_change_var", ENTRY(emr_track_change_var), 4},
     {"emr_unlock_file", ENTRY(emr_unlock_file), 1},
     {"emr_replace_file", ENTRY(emr_replace_file), 2},
     {"emr_track_dbs", ENTRY(emr_track_dbs), 2},

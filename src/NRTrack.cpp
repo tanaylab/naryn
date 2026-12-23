@@ -73,7 +73,7 @@ SEXP emr_track_mv(SEXP _srctrack, SEXP _tgttrack, SEXP _db_id, SEXP _envir)
             }
         }
 
-        auto locks = g_db->lock_tracks({src_db_id, db_id}, true);
+        auto locks = g_db->lock_tracks({src_db_id, db_id}, true, true);
 
         src_track_info = g_db->track_info(src_trackname);
         if (!src_track_info || src_track_info->db_id != src_db_id)
@@ -174,7 +174,7 @@ SEXP emr_track_rm(SEXP _track, SEXP _update, SEXP _ltracks, SEXP _envir)
         set<string> db_ids{db_id};
         if (!ltracks.empty())
             db_ids.insert(g_db->grootdir());
-        auto locks = g_db->lock_tracks(db_ids, true);
+        auto locks = g_db->lock_tracks(db_ids, true, false);
 
         track_info = g_db->track_info(trackname);
         if (!track_info || track_info->db_id != db_id)
@@ -201,6 +201,27 @@ SEXP emr_track_rm(SEXP _track, SEXP _update, SEXP _ltracks, SEXP _envir)
         g_db->remove_vars(db_id, trackname);
 
         } catch (TGLException &e) {
+		rerror("%s", e.msg());
+    } catch (const bad_alloc &e) {
+        rerror("Out of memory");
+    }
+	return R_NilValue;
+}
+
+// Moves the file to the variable of the track. If _filename is NULL, removes the variable.
+SEXP emr_track_change_var(SEXP _track, SEXP _var, SEXP _filename, SEXP _envir)
+{
+	try {
+		Naryn naryn(_envir);
+
+		if (!Rf_isString(_track) || Rf_length(_track) != 1)
+			verror("Track argument is not a string");
+
+        if (Rf_length(_var) != 1)
+            verror("'var' argument must be the name of a variable");
+
+        g_db->change_var(CHAR(STRING_ELT(_track, 0)), CHAR(Rf_asChar(_var)), Rf_isNull(_filename) ? NULL : CHAR(Rf_asChar(_filename)));
+	} catch (TGLException &e) {
 		rerror("%s", e.msg());
     } catch (const bad_alloc &e) {
         rerror("Out of memory");

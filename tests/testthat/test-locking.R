@@ -1284,3 +1284,192 @@ test_that("a wait for a lock does not begin after Ctrl-C", {
     job <- parallel::mcparallel(tryCatch(emr_extract("f(ta)", iterator = "ta"), error = conditionMessage))
     expect_match(suppressWarnings(collect_process(job, 10)), "interrupted")
 })
+
+test_that("emr_track.info of a logical track whose source is renamed in the meantime is an error", {
+    skip_on_cran()
+    fresh_db("lock_db_info_renamed")
+    import_track("x", 1:3)
+    emr_track.logical.create("l", "x", 1:2)
+    x <- 1 # a variable of the name of the source
+    res <- in_other_process({
+        after_emr_call("emr_logical_track_info", function() {
+            emr_track.mv("x", "y")
+            NULL
+        })
+        tryCatch(emr_track.info("l"), error = conditionMessage)
+    })
+    expect_match(res, "Source track x of logical track l does not exist")
+    expect_equal(emr_track.info("l")$num.vals, 2)
+})
+
+test_that("tracks are created, moved and removed when the global db cannot be written to", {
+    skip_if(Sys.info()[["effective_user"]] == "root")
+    dbs <- fresh_db_pair("lock_db_readonly_global")
+    emr_track.logical.create("l", "ta")
+    set_mode <- function(files, dir) {
+        Sys.chmod(list.files(dbs[1], all.files = TRUE, full.names = TRUE, no.. = TRUE, include.dirs = FALSE), files)
+        Sys.chmod(dbs[1], dir)
+    }
+    withr::defer(set_mode("755", "755"))
+    for (with_lock in c(TRUE, FALSE)) {
+        set_mode("755", "755")
+        if (!with_lock) unlink(list.files(dbs[1], "\\.lock$", all.files = TRUE, full.names = TRUE))
+        set_mode("555", "555")
+        import_track("t", 1:3, space = dbs[2])
+        import_track("ta", 1:3, space = dbs[2], override = TRUE)
+        expect_error(import_track("l", 1:3, space = dbs[2], override = TRUE), "already exists as a logical track")
+        emr_track.addto("t", data.frame(id = 4, time = 1, value = 4))
+        emr_track.mv("t", "t2")
+        expect_equal(emr_extract("t2")$t2, 1:4)
+        emr_track.var.set("t2", "v", 1)
+        emr_track.rm("t2", force = TRUE)
+        emr_track.rm("ta", force = TRUE)
+        import_track("ta", 1:3, space = dbs[2], override = TRUE)
+        emr_track.rm("ta", force = TRUE)
+        expect_equal(emr_extract("ta")$ta, 1)
+        expect_error(import_track("t", 1), "Permission denied|cannot|Failed|Error")
+    }
+})
+
+test_that("a change is seen also when the time of the file stays the same", {
+    skip_on_cran()
+    skip_if(Sys.which("touch") == "")
+    db <- fresh_db("lock_db_same_time")
+    import_track("src", 1:3)
+    emr_track.logical.create("l1", "src", 1)
+    emr_track.attr.set("src", "a", "1")
+    # changes the db in another session, and gives the files back the times they had
+    change <- function(expr, files) {
+        times <- file.path(tempdir(), basename(files))
+        for (i in seq_along(files)) system2("touch", c("-r", files[i], times[i]))
+        expr <- substitute(expr)
+        in_other_process({
+            eval(expr)
+            for (i in seq_along(files)) system2("touch", c("-r", times[i], files[i]))
+        })
+    }
+    look <- function() {
+        list(emr_track.ls(), emr_track.logical.ls(), emr_track.attr.get("src", "a"), emr_extract("src")$src)
+    }
+    expect_equal(look(), list(c("l1", "src", "ta", "tb"), "l1", "1", 1:3))
+    change(emr_track.logical.create("l2", "src", 1), file.path(db, ".logical_tracks"))
+    change(emr_track.attr.set("src", "a", "2"), file.path(db, ".attrs"))
+    change(import_track("new", 1), file.path(db, ".naryn"))
+    change(import_track("src", 4:6, override = TRUE), file.path(db, c("src.nrtrack", ".naryn")))
+    expect_equal(look(), list(c("l1", "l2", "new", "src", "ta", "tb"), c("l1", "l2"), "2", 4:6))
+})
+
+test_that("a track is read again when its new file is older than the one before", {
+    skip_on_cran()
+    db <- fresh_db("lock_db_older_file")
+    import_track("src", 1:3)
+    expect_equal(emr_extract("src")$src, 1:3)
+    in_other_process({
+        import_track("src", 4:6, override = TRUE)
+        Sys.setFileTime(file.path(db, "src.nrtrack"), Sys.time() - 100)
+        emr_db.reload()
+    })
+    expect_equal(emr_extract("src")$src, 4:6)
+})
+
+test_that("a physical and a logical track of the same name are not created at the same time", {
+    skip_on_cran()
+    dbs <- fresh_db_pair("lock_db_pair")
+    in_background <- function(expr) parallel::mcparallel(tryCatch(expr, error = conditionMessage))
+
+    # the physical track waits while the logical one is created
+    lock <- lock_file(file.path(dbs[2], ".naryn"))
+    jobs <- list(
+        in_background(import_track("dx1", 1:3, space = dbs[2])),
+        in_background(import_track("dx2", 1:3, space = dbs[2], override = TRUE)),
+        in_background(emr_track.mv("tb", "dx3"))
+    )
+    Sys.sleep(1)
+    expect_null(in_other_process(emr_track.logical.create(paste0("dx", 1:3), rep("ta", 3), list(NULL, NULL, NULL))))
+    unlock_file(lock)
+    for (job in jobs) expect_match(toString(suppressWarnings(collect_process(job))), "already exists")
+
+    # and the other way round
+    lock <- lock_file(file.path(dbs[1], ".naryn"))
+    job <- in_background(emr_track.logical.create("dy", "ta"))
+    Sys.sleep(1)
+    expect_null(in_other_process(import_track("dy", 1:3, space = dbs[2])))
+    unlock_file(lock)
+    expect_match(toString(suppressWarnings(collect_process(job))), "already exists")
+
+    emr_db.reload()
+    expect_equal(emr_track.logical.ls(), paste0("dx", 1:3))
+    expect_equal(emr_track.ls("^d", db_id = dbs[2]), "dy")
+    expect_equal(emr_extract("dy")$dy, 1:3)
+})
+
+test_that("a variable is not set on a track that is moved or removed in the meantime", {
+    skip_on_cran()
+    db <- fresh_db("lock_db_var_set")
+    for (type in c("physical", "logical")) {
+        if (type == "logical") emr_track.logical.create("x", "ta") else import_track("x", 1:3)
+        for (change in list(
+            function() emr_track.mv("x", "y"),
+            function() emr_track.rm("y", force = TRUE)
+        )) {
+            track <- if (emr_track.exists("x")) "x" else "y"
+            emr_track.var.set(track, "v0", 0)
+            set <- function() {
+                emr_track.var.set(track, "v", {
+                    in_other_process(change())
+                    1
+                })
+            }
+            expect_error(set(), "does not exist")
+        }
+    }
+    expect_equal(list.files(c(db, file.path(db, "logical")), "^[.][xy][.]|tmp|file", all.files = TRUE), character())
+
+    # while it waits for the lock
+    list_file <- file.path(db, ".naryn")
+    file.copy(list_file, file.path(db, "list"))
+    import_track("x", 1:3)
+    lock <- lock_file(list_file)
+    job <- parallel::mcparallel(tryCatch(emr_track.var.set("x", "v", 1), error = conditionMessage))
+    Sys.sleep(1)
+    file.rename(file.path(db, "list"), list_file)
+    unlink(file.path(db, "x.nrtrack"))
+    unlock_file(lock)
+    expect_match(toString(suppressWarnings(collect_process(job))), "moved or removed by another session")
+    expect_false(dir.exists(file.path(db, ".x.var")))
+})
+
+test_that("variables that are set and removed by concurrent sessions are all kept", {
+    skip_on_cran()
+    fresh_db("lock_db_var_loops")
+    emr_track.logical.create("l", "ta")
+    for (track in c("ta", "l")) {
+        jobs <- lapply(1:3, function(i) {
+            parallel::mcparallel({
+                missing <- 0
+                for (k in 1:200) {
+                    emr_track.var.set(track, paste0("v", i), k)
+                    missing <- missing + !identical(emr_track.var.get(track, paste0("v", i)), k)
+                    emr_track.var.rm(track, paste0("v", i))
+                }
+                missing
+            })
+        })
+        expect_equal(lapply(jobs, collect_process), list(0, 0, 0))
+        expect_equal(emr_track.var.ls(track), character())
+    }
+})
+
+test_that("emr_track.var.ls does not list the variable that is being written", {
+    db <- fresh_db("lock_db_var_ls")
+    emr_track.var.set("ta", "a", 1)
+    emr_track.var.set("ta", "b", emr_track.var.ls("ta"))
+    expect_equal(emr_track.var.get("ta", "b"), "a")
+    expect_equal(emr_track.var.ls("ta"), c("a", "b"))
+    emr_track.var.set("ta", "b", emr_track.exists("ta"))
+    expect_true(emr_track.var.get("ta", "b"))
+    emr_track.var.rm("ta", "a")
+    expect_error(emr_track.var.rm("ta", "a"), "does not exist")
+    emr_track.var.rm("ta", "b")
+    expect_equal(list.files(db, "^[.]ta", all.files = TRUE), character())
+})

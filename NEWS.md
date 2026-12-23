@@ -29,7 +29,7 @@
 * A query uses the tracks as they were when it started, also when its expressions call functions of `naryn` and the tracks are replaced in the meantime. It could crash or mix old and new records.
 * `emr_db.connect` and `emr_db.unload` in an expression of a query are an error. They crashed the session.
 * `naryn` requires R 3.5.0 or later.
-* Waiting for another session that writes to the db can be interrupted.
+* Waiting for another session that writes to the db can be interrupted, and on NFS it ends within a fraction of a second after the other session has finished. It could take up to a minute.
 * Only one of several sessions that create a logical track of the same name succeeds. **The track of the first one was overwritten by the others.**
 * `emr_track.import` and `emr_track.create` refuse the name of a logical track in every db, **also with `override = TRUE`**. With such a pair some functions used the logical track and others the physical one, so they returned different patients. In a db that has such a pair already, `emr_track.rm` and `emr_track.mv` apply to the logical track: rename it to be able to use both.
 * `emr_track.mv` of a logical track that fails leaves the track as it was. **The logical track was deleted**, for example if the new name was not valid.
@@ -47,6 +47,12 @@
 * `emr_track.logical.create` with values fails if another session has just replaced the source with a track that is not categorical.
 * A function in an expression that itself queries the db no longer spoils the values of the tracks and of `EMR_TIME` in this expression (**the result was wrong**, for example with `f(x) + x`, when `f` extracts `x` too). The expressions of the inner query find the variables of the function that calls it, and not the ones of the outer query.
 * In an expression of a query `patients.dob` cannot be changed. The records that were added after it in the same expression were checked against the old ids.
+* `emr_track.info` of a logical track is an error if another session renames or removes its source at that moment. It crashed the session.
+* Overriding a track of a db that the user cannot write to, and removing or renaming a track in another db while such a db is connected, work. They failed with "Failed opening file" after the file of the track was changed.
+* An open session no longer misses a change that another session makes to the lists, the attributes or the tracks within one tick of the clock of the file system, or a new file of a track that is older than the previous one. **It went on with the old records.**
+* Two sessions cannot create a logical track and a track of the same name in another db at the same time.
+* `emr_track.var.set` and `emr_track.var.rm` wait for other sessions that write to the db, and fail if the track is moved or removed in the meantime. **Variables were lost** when two sessions set and removed variables of one track, or when the track was moved at that moment.
+* `emr_track.var.ls` no longer lists the temporary file of a variable that is being written.
 * All the sessions that write to a db should use this version: an older one can still overwrite the changes of others.
 * Fixed the `stddev` function of virtual tracks. **Its results change for any window with more than two values.** They were too large, the more so the larger the mean of the values: 336.5 instead of 19.6 for 10 values around 1000, and 9.45 instead of 9.44 for 10 values around 5.
 * Fixed `emr_track.percentile` for integer values: it returned `NaN`.

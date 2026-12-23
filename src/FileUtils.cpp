@@ -147,6 +147,10 @@ void FileUtils::move_dir(const char *src, const char *tgt) {
     remove_dir(src);
 }
 
+void FileUtils::wait_for_lock(int attempt) {
+    usleep(attempt < 7 ? 2000 << attempt : 200000);
+}
+
 void FileUtils::atomic_write(const char *tgt, const std::function<void(const char *)> &writer) {
     // The staging file sits next to the target, so the rename below stays inside one filesystem.
     std::string stage = std::string(tgt) + ".tmp.XXXXXX";

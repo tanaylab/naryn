@@ -158,10 +158,11 @@ public:
     void set_tracks_attrs(const vector<string> &tracks, const vector<string> &attrs,
                           const vector<string> *vals);
 
-    // Writer locks that are held until the end of the scope. Taken by the order they are given.
+    // Writer locks that are held until the end of the scope. Taken by the order they are given, and then
+    // a shared lock of shared_filename, which keeps other sessions from writing to it.
     class WriterLocks {
     public:
-        WriterLocks(EMRDb &db, const vector<string> &filenames);
+        WriterLocks(EMRDb &db, const vector<string> &filenames, const string &shared_filename = "");
         ~WriterLocks() { release(); }
         WriterLocks(const WriterLocks &) = delete;
         WriterLocks &operator=(const WriterLocks &) = delete;
@@ -175,7 +176,9 @@ public:
 
     // Keeps other sessions from creating, replacing, moving or removing tracks of the dbs (in the global
     // db also logical tracks) and, if with_attrs, from changing their attributes. Reads the current state of what is locked.
-    unique_ptr<WriterLocks> lock_tracks(const set<string> &db_ids, bool with_attrs);
+    // new_name: a track is going to get a name in one of the dbs. Logical tracks are not created then, also
+    // when the global db is not one of db_ids.
+    unique_ptr<WriterLocks> lock_tracks(const set<string> &db_ids, bool with_attrs, bool new_name);
 
     // Raises an error if the track is patients.dob and a query is running: the query goes on with the ids it
     // has started with, so new records would be checked against the old ids.
@@ -192,6 +195,9 @@ public:
     // changed together with the track, while the db is locked (see lock_tracks): otherwise the variables of
     // another track of the same name might be moved or removed.
     void remove_vars(const string &dir, const string &track);
+
+    // Moves the file to the variable of R of an existing track. filename NULL: removes the variable.
+    void change_var(const string &track, const string &var, const char *filename);
     void move_vars(const string &src_dir, const string &src_track, const string &tgt_dir, const string &tgt_track);
 
     // The attributes of the dbs must be locked (see lock_tracks)
@@ -240,13 +246,13 @@ protected:
 
     unsigned          m_transact_id{1};
     Name2Track        m_tracks;
-    unordered_map<string, struct timespec> m_logical_tracks_ts;    
+    unordered_map<string, FileStamp> m_logical_tracks_ts;
     Name2LogicalTrack m_logical_tracks;
 
     vector<string>                              m_rootdirs;
     vector<bool>                                m_load_on_demand;
-    unordered_map<string, struct timespec>      m_track_list_ts;
-    unordered_map<string, struct timespec>      m_tracks_attrs_ts;
+    unordered_map<string, FileStamp>      m_track_list_ts;
+    unordered_map<string, FileStamp>      m_tracks_attrs_ts;
     unordered_map<string, vector<string>>       m_track_names;
     unordered_map<string, Track2Attrs>          m_track2attrs;
     
@@ -257,7 +263,7 @@ protected:
     bool             m_ids_subset_complementary;
     void            *m_shmem_ids{MAP_FAILED};
     uint64_t           m_shmem_ids_size;
-    struct timespec  m_ids_ts{0, 0};
+    FileStamp        m_ids_ts;
     struct timespec  m_dob_ts{0, 0};
     unsigned         m_ids_transact_ts{0}; // transact timestamp for ids: if differs from m_transact_ids, ids are reloaded
     unsigned        *m_ids{NULL};
@@ -277,7 +283,9 @@ protected:
     // Helper to acquire a persistent lock file for writing. Reentrant: a nested acquire of a
     // path this process already holds returns -1 and releases nothing, because closing any fd
     // on a file drops all of the process's fcntl locks on it.
-    int acquire_writer_lock(const string &base_filename);
+    // shared: a lock that several sessions can hold together, but not with a writer. The user might not be
+    // allowed to write to the file: if there is no lock file yet, -1 is returned and nothing is locked.
+    int acquire_writer_lock(const string &base_filename, bool shared = false);
     void release_writer_lock(int fd);
 
     // Writer locks currently held by this process, by lock-file path and by fd. Not guarded by
@@ -328,7 +336,7 @@ protected:
     void load_tracks_attrs(string db_id);
 
     // Reads the track list of the db (and of the logical tracks, if they are in this db), whether or
-    // not the timestamps of the files have changed
+    // not the files have changed
     void reread_track_lists(const string &db_id);
 
     // Writes the attributes file of a track, and the attributes to memory

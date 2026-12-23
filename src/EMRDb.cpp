@@ -283,9 +283,11 @@ void EMRDb::load_logical_tracks_from_disk() {
 
 void EMRDb::create_logical_tracks(const vector<pair<string, EMRLogicalTrack>> &tracks) {
     // Held from the checks until the list is written: otherwise another session might create a track of
-    // the same name, or remove the source. The list of tracks may be long and is not read again: whether
-    // a track of the global db is there now, and its type, are checked by its file.
+    // the same name, in any of the dbs, or remove the source. The lists of tracks may be long and are read
+    // again only if they have changed. The type of the source is checked by its file.
     WriterLocks locks(*this, {track_list_filename(m_rootdirs[0]), logical_tracks_filename()});
+    for (const auto &rootdir : m_rootdirs)
+        load_track_list(rootdir, NULL);
     load_logical_tracks(true);
 
     vector<string> created;
@@ -337,7 +339,7 @@ void EMRDb::create_logical_tracks(const vector<pair<string, EMRLogicalTrack>> &t
 
 void EMRDb::move_logical_track(const string &src, const string &tgt) {
     const string db_id = m_rootdirs[0];
-    unique_ptr<WriterLocks> locks = lock_tracks({db_id}, true);
+    unique_ptr<WriterLocks> locks = lock_tracks({db_id}, true, true);
 
     if (!logical_track_exists(src))
         verror("Track %s does not exist", src.c_str());
@@ -367,7 +369,7 @@ void EMRDb::set_logical_tracks_source(const vector<string> &tracks, const string
 }
 
 void EMRDb::remove_logical_track(const char *track_name, const bool &update, bool rm_vars) {
-    unique_ptr<WriterLocks> locks = lock_tracks({m_rootdirs[0]}, true);
+    unique_ptr<WriterLocks> locks = lock_tracks({m_rootdirs[0]}, true, false);
     string filename = logical_track_filename(string(track_name));
     if (unlink(filename.c_str()) == -1)
     {
@@ -473,7 +475,7 @@ void EMRDb::write_logical_tracks_file() {
 
 void EMRDb::clear_logical_tracks() {
     m_logical_tracks.clear();    
-    m_logical_tracks_ts[m_rootdirs[0]] = {0, 0};
+    m_logical_tracks_ts[m_rootdirs[0]] = FileStamp();
 }
 
 void EMRDb::load_logical_tracks(bool force) {
@@ -501,7 +503,7 @@ void EMRDb::load_logical_tracks(bool force) {
         verror("stat failed on file %s: %s", bf.file_name().c_str(),
                strerror(errno));
 
-    if (!force && m_logical_tracks_ts[m_rootdirs[0]] == get_file_mtime(fs))
+    if (!force && m_logical_tracks_ts[m_rootdirs[0]] == FileStamp(fs))
     {
         vdebug("Up-to-date logical tracks are already in memory");
         bf.close();
@@ -570,7 +572,7 @@ void EMRDb::load_logical_tracks(bool force) {
         {
             bf.close();
 
-            m_logical_tracks_ts[m_rootdirs[0]] = get_file_mtime(fs);
+            m_logical_tracks_ts[m_rootdirs[0]] = FileStamp(fs);
             vdebug("Read %lu logical tracks", m_logical_tracks.size());
 
             if (g_naryn->debug()) {
@@ -645,7 +647,7 @@ void EMRDb::clear_ids() {
         munmap(m_shmem_ids, m_shmem_ids_size);
     m_shmem_ids = MAP_FAILED;
 
-    m_ids_ts = {0, 0};
+    m_ids_ts = FileStamp();
     m_dob_ts = {0, 0};
     m_ids_transact_ts = 0;
     m_ids = NULL;
@@ -679,7 +681,7 @@ void EMRDb::load_ids() {
                 verror("stat failed on file %s: %s", filename.c_str(),
                        strerror(errno));
 
-            if (m_ids_ts == get_file_mtime(sb))
+            if (m_ids_ts == FileStamp(sb))
             {   // the up-to-date ids file has
                 // already been read into memory
                 close(fd);
@@ -748,7 +750,7 @@ void EMRDb::load_ids() {
             m_num_ids = (m_shmem_ids_size - sizeof(int) -
                          sizeof(m_dob_ts.tv_sec) - sizeof(m_dob_ts.tv_nsec)) /
                         sizeof(unsigned);
-            m_ids_ts = get_file_mtime(sb);
+            m_ids_ts = FileStamp(sb);
             m_ids_transact_ts = m_transact_id;
 
             for (uint64_t i = 0; i < m_num_ids; ++i)
@@ -826,7 +828,7 @@ bool EMRDb::rebuild_ids_file_on_dob_change() {
         // past)
         Name2Track::iterator itrack = m_tracks.find(DOB_TRACKNAME);
         if (itrack != m_tracks.end() && itrack->second.track &&
-            get_file_mtime(fs) != itrack->second.track->timestamp()){
+            FileStamp(fs) != itrack->second.track->stamp()){
             unload(itrack->second);
         }
 
@@ -885,7 +887,7 @@ void EMRDb::add_db(vector<string> &dbs, const string &db_id) {
 // The lock of a track list protects the track files of the db as well: they are created, replaced,
 // moved and removed under it. In the global db the list of logical tracks is locked together with it: a
 // logical track is created while its source and its name are checked, and a source does not disappear
-// from under it.
+// from under it. In the other dbs it is locked, by a shared lock, for a track that gets a new name.
 //
 // Reentrancy matters here, and not for style reasons: fcntl locks are per (process, file), not
 // per fd, and closing ANY fd on a locked file drops every lock the process holds on it. So a
@@ -895,7 +897,7 @@ void EMRDb::add_db(vector<string> &dbs, const string &db_id) {
 // rest of the outer critical section unprotected. We therefore hand the nested caller -1
 // ("someone above you already holds this") and let release_writer_lock ignore it; every call
 // site already treats -1 as "nothing to release".
-int EMRDb::acquire_writer_lock(const string &base_filename) {
+int EMRDb::acquire_writer_lock(const string &base_filename, bool shared) {
     string lock_path = base_filename + ".lock";
 
     if (m_held_lock_paths.find(lock_path) != m_held_lock_paths.end()) {
@@ -906,33 +908,30 @@ int EMRDb::acquire_writer_lock(const string &base_filename) {
     // same group-writable mode as every other file naryn writes. That is deliberate - anyone with
     // write access to the db already has to be in its group, so no extra widening is warranted.
     int fd = open(lock_path.c_str(), O_RDWR | O_CREAT, 0666);
+    if (fd == -1 && shared) {
+        fd = open(lock_path.c_str(), O_RDONLY, 0);
+        if (fd == -1 && (errno == ENOENT || errno == EACCES))
+            return -1;
+    }
     if (fd == -1) {
          verror("Failed to open lock file %s: %s", lock_path.c_str(), strerror(errno));
     }
 
     struct flock fl;
     memset(&fl, 0, sizeof(fl));
-    fl.l_type = F_WRLCK; // Exclusive Write Lock
+    fl.l_type = shared ? F_RDLCK : F_WRLCK;
 
-    int retv = fcntl(fd, F_SETLK, &fl);
-    int err = errno;
-
-    if (retv == -1 && (err == EACCES || err == EAGAIN || err == EINTR)) {
-        // Blocking wait for lock, that Ctrl-C ends: the handler of SIGINT is installed with SA_RESTART
-        struct sigaction old_act, new_act;
-        sigaction(SIGINT, NULL, &old_act);
-        new_act = old_act;
-        new_act.sa_flags &= ~SA_RESTART;
-        sigaction(SIGINT, &new_act, NULL);
-
-        // Ctrl-C may have come before the wait
-        err = EINTR;
-        while (retv == -1 && err == EINTR && !Naryn::is_interrupted()) {
-            retv = fcntl(fd, F_SETLKW, &fl);
-            err = errno;
-        }
-
-        sigaction(SIGINT, &old_act, NULL);
+    // Repeated attempts, and not F_SETLKW: it would miss a Ctrl-C that comes just before it, and NFS might
+    // grant it long after the lock is released.
+    int retv;
+    int err;
+    int attempt = 0;
+    while (1) {
+        retv = fcntl(fd, F_SETLK, &fl);
+        err = errno;
+        if (retv != -1 || (err != EACCES && err != EAGAIN && err != EINTR) || Naryn::is_interrupted())
+            break;
+        FileUtils::wait_for_lock(attempt++);
     }
 
     if (retv == -1) {
@@ -960,10 +959,12 @@ void EMRDb::release_writer_lock(int fd) {
 
 }
 
-EMRDb::WriterLocks::WriterLocks(EMRDb &db, const vector<string> &filenames) : m_db(db) {
+EMRDb::WriterLocks::WriterLocks(EMRDb &db, const vector<string> &filenames, const string &shared_filename) : m_db(db) {
     try {
         for (const auto &filename : filenames)
             m_fds.push_back(db.acquire_writer_lock(filename));
+        if (!shared_filename.empty())
+            m_fds.push_back(db.acquire_writer_lock(shared_filename, true));
     }
     catch (...) {
         release();
@@ -979,8 +980,9 @@ void EMRDb::WriterLocks::release() {
     }
 }
 
-unique_ptr<EMRDb::WriterLocks> EMRDb::lock_tracks(const set<string> &db_ids, bool with_attrs) {
+unique_ptr<EMRDb::WriterLocks> EMRDb::lock_tracks(const set<string> &db_ids, bool with_attrs, bool new_name) {
     vector<string> filenames;
+    string shared_filename;
 
     if (with_attrs) {
         for (const auto &db_id : db_ids)
@@ -990,16 +992,20 @@ unique_ptr<EMRDb::WriterLocks> EMRDb::lock_tracks(const set<string> &db_ids, boo
         filenames.push_back(track_list_filename(db_id));
     if (db_ids.count(m_rootdirs[0]))
         filenames.push_back(logical_tracks_filename());
+    else if (new_name)
+        shared_filename = logical_tracks_filename();
 
-    unique_ptr<WriterLocks> locks(new WriterLocks(*this, filenames));
+    unique_ptr<WriterLocks> locks(new WriterLocks(*this, filenames, shared_filename));
 
     for (const auto &db_id : db_ids) {
         reread_track_lists(db_id);
         if (with_attrs) {
-            m_tracks_attrs_ts[db_id] = {0, 0};
+            m_tracks_attrs_ts[db_id] = FileStamp();
             load_tracks_attrs(db_id);
         }
     }
+    if (!shared_filename.empty())
+        load_logical_tracks(true);
     return locks;
 }
 
@@ -1070,7 +1076,7 @@ void EMRDb::write_track(const string &track, const string &db_id, bool categoric
 
         // Only now: writing the data may take long. Other sessions may have changed the tracks since
         // the caller checked them.
-        locks = lock_tracks({db_id}, false);
+        locks = lock_tracks({db_id}, false, true);
         has_overlap = check_track_write(track, db_id, override);
         // a new track does not get the variables that an earlier one left behind
         if (access(filename.c_str(), F_OK) && errno == ENOENT)
@@ -1087,6 +1093,39 @@ static const char *VARS_EXTS[] = {".var", ".pyvar"}; // variables of R and of Py
 void EMRDb::remove_vars(const string &dir, const string &track) {
     for (const char *ext : VARS_EXTS)
         FileUtils::remove_dir((dir + "/." + track + ext).c_str());
+}
+
+void EMRDb::change_var(const string &track, const string &var, const char *filename) {
+    const bool is_logical = logical_track_exists(track);
+    if (!is_logical && !track_exists(track))
+        verror("Track %s does not exist", track.c_str());
+
+    const string track_dir = is_logical ? logical_tracks_dir() : track_info(track)->db_id;
+    WriterLocks locks(*this, {is_logical ? logical_tracks_filename() : track_list_filename(track_dir)});
+
+    if (is_logical)
+        load_logical_tracks();
+    else
+        load_track_list(track_dir, NULL);
+    if (is_logical ? !logical_track_exists(track) : !track_exists(track) || track_info(track)->db_id != track_dir)
+        verror("Track %s was moved or removed by another session", track.c_str());
+
+    const string dir = track_dir + "/." + track + VARS_EXTS[0];
+    const string var_filename = dir + "/" + var;
+
+    if (filename) {
+        if (mkdir(dir.c_str(), 0777) == -1 && errno != EEXIST)
+            verror("Failed to create directory %s: %s", dir.c_str(), strerror(errno));
+        if (rename(filename, var_filename.c_str()) == -1)
+            verror("Failed to write file %s: %s", var_filename.c_str(), strerror(errno));
+    } else {
+        if (unlink(var_filename.c_str()) == -1) {
+            if (errno == ENOENT)
+                verror("Track variable %s does not exist", var.c_str());
+            verror("Failed to remove file %s: %s", var_filename.c_str(), strerror(errno));
+        }
+        rmdir(dir.c_str()); // fails if there are other variables
+    }
 }
 
 void EMRDb::move_vars(const string &src_dir, const string &src_track, const string &tgt_dir, const string &tgt_track) {
@@ -1228,7 +1267,7 @@ void EMRDb::clear(string db_id) {
         }
     }
 
-    m_track_list_ts[db_id] = {0, 0};
+    m_track_list_ts[db_id] = FileStamp();
     m_track_names[db_id].clear();
 }
 
@@ -1401,6 +1440,7 @@ void EMRDb::update_track_list_file(const Name2Track &tracks, string db_id, Buffe
 void EMRDb::load_track_list(string db_id, BufferedFile *_pbf, bool force){
 
     Name2Track track_list;
+    bool list_changed = true;
 
     while (1) {
         BufferedFile bf;
@@ -1428,7 +1468,7 @@ void EMRDb::load_track_list(string db_id, BufferedFile *_pbf, bool force){
         }
 
         // track list in memory is synced with the track list on disk
-        if ((m_track_list_ts[db_id] == get_file_mtime(fs)) && !force) {
+        if ((m_track_list_ts[db_id] == FileStamp(fs)) && !force) {
             vdebug("Up-to-date %s track list is already in memory", db_id.c_str());
             if (g_naryn->debug()) {
                 int n = 0;
@@ -1488,7 +1528,8 @@ void EMRDb::load_track_list(string db_id, BufferedFile *_pbf, bool force){
             continue;
         }
 
-        m_track_list_ts[db_id] = get_file_mtime(fs);
+        list_changed = m_track_list_ts[db_id] != FileStamp(fs);
+        m_track_list_ts[db_id] = FileStamp(fs);
         vdebug("Read %lu tracks", track_list.size());
 
         if (g_naryn->debug()) {
@@ -1585,9 +1626,12 @@ void EMRDb::load_track_list(string db_id, BufferedFile *_pbf, bool force){
         Name2Track::iterator itrack = m_tracks.find(fresh_track.first);
         if (itrack != m_tracks.end() && itrack->second.track ){
 
-            //same db and up-to-date
+            // same db and up-to-date. The file is checked as well: the time of a new one may be the same, or
+            // earlier if it was written before the current one and waited for the lock.
+            struct stat fs;
             if ((itrack->second.db_id == fresh_track.second.db_id) && 
-                (itrack->second.track->timestamp() >= fresh_track.second.timestamp)) {
+                (itrack->second.track->timestamp() >= fresh_track.second.timestamp) &&
+                (!list_changed || stat(fresh_track.second.filename.c_str(), &fs) == -1 || FileStamp(fs) == itrack->second.track->stamp())) {
 
                 fresh_track.second.track = itrack->second.track;
                 itrack->second.track = NULL;
@@ -1768,22 +1812,14 @@ void EMRDb::unload_track(const char *track_name, const bool& overridden, const b
             vdebug("Unloaded track %s from memory", track_name);
         }
 
-        //If the track was overriding another track
-        //touch  the relevant  .naryn file  so next
-        //refresh will reload the overridden track 
-        
+        // If the track was overriding another track, the next refresh has to read the lists again to
+        // find the overridden one. They are touched for sessions of older versions, where the user may
+        // write to them.
         if ((itrack->second.dbs.size() > 0) || overridden) {
-
-            int fd;
-
-            for (int i=0; i < (int)m_rootdirs.size(); i++) {
-                if ((fd = open(track_list_filename(m_rootdirs[i]).c_str(), O_WRONLY, 0)) == -1) {
-                    verror("Failed opening file %s", track_list_filename(m_rootdirs[i]).c_str());
-                }
-                futimens(fd, NULL);
-                close(fd);
+            for (const auto &rootdir : m_rootdirs) {
+                m_track_list_ts[rootdir] = FileStamp();
+                utimensat(AT_FDCWD, track_list_filename(rootdir).c_str(), NULL, 0);
             }
-            
         }
 
         hidden_in = itrack->second.dbs;
@@ -1898,7 +1934,7 @@ void EMRDb::set_tracks_attrs(const vector<string> &tracks, const vector<string> 
     for (const auto &db_id : db_ids) {
         // Always re-read: the file's timestamp does not tell two writes apart if they are closer
         // than the resolution of the file system's clock.
-        m_tracks_attrs_ts[db_id] = {0, 0};
+        m_tracks_attrs_ts[db_id] = FileStamp();
         load_tracks_attrs(db_id);
         // Removing a track removes its attributes under this lock: do not bring them back
         reread_track_lists(db_id);
@@ -1978,7 +2014,7 @@ void EMRDb::load_tracks_attrs(string db_id)
 
         // tracks attributes in memory are synced with the attributes file on
         // disk
-        if (m_tracks_attrs_ts[db_id] == get_file_mtime(fs))
+        if (m_tracks_attrs_ts[db_id] == FileStamp(fs))
         {
             vdebug("Up-to-date %s tracks attributes are already in memory", db_id.c_str());
             return;
@@ -2049,7 +2085,7 @@ void EMRDb::load_tracks_attrs(string db_id)
             }
         }
 
-        m_tracks_attrs_ts[db_id] = get_file_mtime(fs);
+        m_tracks_attrs_ts[db_id] = FileStamp(fs);
         vdebug("Read %lu tracks with attributes",
                m_track2attrs[db_id].size());
         break;
