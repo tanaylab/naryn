@@ -670,25 +670,6 @@ test_that("a query is not affected by changes that are made while it runs", {
     }
 })
 
-test_that("a track that is replaced while the filter of a logical track is created does not crash", {
-    skip_on_cran()
-    fresh_db("lock_db_nested_filter")
-    n <- 3000
-    import_track("src", rep(1, n))
-    emr_track.logical.create("l", "src", 1)
-    create_filter <- .create_logical_track_filter
-    testthat::local_mocked_bindings(.create_logical_track_filter = function(..., env = parent.frame()) {
-        force(env)
-        in_other_process(import_track("src", rep(1:2, n / 2), override = TRUE))
-        create_filter(..., env = env)
-    }, .package = "naryn")
-    for (iterator in list("l", NULL)) {
-        res <- in_other_process(emr_extract("l", iterator = iterator))
-        expect_equal(res$id, seq_len(n))
-        import_track("src", rep(1, n), override = TRUE)
-    }
-})
-
 test_that("a nested call sees the tracks and filters that it creates", {
     fresh_db("lock_db_nested_create")
     f <- function(x) {

@@ -351,69 +351,54 @@ emr_ids_coverage <- function(ids, tracks, stime = NULL, etime = NULL, filter = N
         return(res)
     }
 
-    orig_tracks <- tracks
-    res_logical <- list()
-    res <- list()
-
     if (has_vtrack_filters) {
         stopifnot(length(tracks) == 1)
         orig_filters <- .emr_gen_vtrack_filters(filter, iterator = tracks, keepref = TRUE, stime = stime, etime = etime)
         on.exit(.emr_recreate_vtrack_filters(orig_filters), add = TRUE)
     }
 
-    for (track in tracks) {
-        if (emr_track.logical.exists(track)) {
-            ltrack <- emr_track.logical.info(track)
-            res_logical[[track]] <-
-                do.call(emr_ids_coverage, list(
-                    ids,
-                    ltrack$source,
-                    filter = .create_logical_track_filter(track, filter),
-                    stime = stime,
-                    etime = etime
-                ), envir = caller_env)[[1]]
-        }
+    if (is.character(ids) && length(ids) == 1 && emr_track.logical.exists(ids)) {
+        ids <- emr_track.ids(ids)
     }
 
-    tracks <- tracks[!(tracks %in% names(res_logical))]
+    # the ids of a physical track can be counted without going over its records
+    if (is.null(stime) && is.null(etime) && is.null(filter)) {
+        iterated <- tracks[emr_track.logical.exists(tracks)]
+    } else {
+        iterated <- tracks
+    }
+    counted <- setdiff(tracks, iterated)
 
-    if (length(tracks) > 0) {
-        if (is.character(ids) && length(ids) == 1 && emr_track.logical.exists(ids)) {
-            ids <- emr_track.ids(ids)
-        }
+    res <- c()
+    if (length(counted) > 0) {
+        res <- .emr_call("emr_ids_dist", ids, counted, .emr_env())
+    }
 
-        if (is.null(stime) && is.null(etime) && is.null(filter)) {
-            res <- .emr_call("emr_ids_dist", ids, tracks, .emr_env())
+    if (length(iterated) > 0) {
+        filter_name <- random_filter_name("tmp_")
+        if (is.null(filter)) {
+            filter <- filter_name
         } else {
-            filter_name <- random_filter_name("tmp_")
-            if (is.null(filter)) {
-                filter <- filter_name
-            } else {
-                filter <- glue::glue("({filter}) & {filter_name}")
-            }
-
-            if (is.character(ids)) { # ids is a name of the track
-                assign(filter_name, emr_track.ids(ids), envir = parent.frame())
-            } else {
-                assign(filter_name, data.frame(id = unique(ids$id)), envir = parent.frame())
-            }
-
-            tryCatch(
-                {
-                    res <- .emr_call("emr_ids_dist_with_iterator", ids, tracks, stime, etime, filter, .emr_env())
-                },
-                finally = {
-                    rm(list = filter_name, envir = parent.frame())
-                }
-            )
+            filter <- glue::glue("({filter}) & {filter_name}")
         }
+
+        if (is.character(ids)) { # ids is a name of the track
+            assign(filter_name, emr_track.ids(ids), envir = parent.frame())
+        } else {
+            assign(filter_name, data.frame(id = unique(ids$id)), envir = parent.frame())
+        }
+
+        tryCatch(
+            {
+                res <- c(res, .emr_call("emr_ids_dist_with_iterator", ids, iterated, stime, etime, filter, .emr_env()))
+            },
+            finally = {
+                rm(list = filter_name, envir = parent.frame())
+            }
+        )
     }
 
-    res <- c(res, res_logical)
-
-    res <- res[orig_tracks]
-    res <- unlist(res)
-    return(res)
+    return(res[tracks])
 }
 
 
@@ -477,62 +462,32 @@ emr_ids_vals_coverage <- function(ids, tracks, stime = NULL, etime = NULL, filte
         on.exit(.emr_recreate_vtrack_filters(orig_filters), add = TRUE)
     }
 
-    logical_tracks <- tracks[purrr::map_lgl(tracks, emr_track.logical.exists)]
-    physical_tracks <- tracks[!(tracks %in% logical_tracks)]
-
-    res_logical <- data.frame(track = character(), val = numeric(), count = numeric())
-    res_physical <- data.frame(track = character(), val = numeric(), count = numeric())
-
-    if (length(logical_tracks) > 0) {
-        res_logical <- purrr::map_dfr(logical_tracks, function(track) {
-            ltrack <- emr_track.logical.info(track)
-            res <- do.call(emr_ids_vals_coverage, list(
-                ids,
-                ltrack$source,
-                filter = .create_logical_track_filter(track, filter),
-                stime = stime,
-                etime = etime
-            ), envir = caller_env)
-            res$track <- track
-            if (!is.null(ltrack$values)) {
-                res <- res %>% dplyr::filter(val %in% ltrack$values)
-            }
-            return(res)
-        })
+    filter_name <- random_filter_name("tmp_")
+    if (is.null(filter)) {
+        filter <- filter_name
+    } else {
+        filter <- glue::glue("({filter}) & {filter_name}")
     }
 
-    if (length(physical_tracks) > 0) {
-        filter_name <- random_filter_name("tmp_")
-        if (is.null(filter)) {
-            filter <- filter_name
-        } else {
-            filter <- glue::glue("({filter}) & {filter_name}")
+    if (is.character(ids)) { # ids is a name of the track
+        track_ids <- emr_track.ids(ids)
+        assign(filter_name, track_ids, envir = parent.frame())
+        if (emr_track.logical.exists(ids)) {
+            ids <- track_ids
         }
-
-        if (is.character(ids)) { # ids is a name of the track
-            track_ids <- emr_track.ids(ids)
-            assign(filter_name, track_ids, envir = parent.frame())
-            if (emr_track.logical.exists(ids)) {
-                ids <- track_ids
-            }
-        } else {
-            assign(filter_name, data.frame(id = unique(ids$id)), envir = parent.frame())
-        }
-
-        tryCatch(
-            {
-                res_physical <- .emr_call("emr_ids_vals_dist", ids, physical_tracks, stime, etime, filter, .emr_env())
-            },
-            finally = {
-                rm(list = filter_name, envir = parent.frame())
-            }
-        )
+    } else {
+        assign(filter_name, data.frame(id = unique(ids$id)), envir = parent.frame())
     }
 
-    res <- rbind(res_physical, res_logical)
-    res <- res %>%
-        dplyr::mutate(track = factor(track, levels = tracks)) %>%
-        dplyr::arrange(track)
+    tryCatch(
+        {
+            res <- .emr_call("emr_ids_vals_dist", ids, unique(tracks), stime, etime, filter, .emr_env())
+        },
+        finally = {
+            rm(list = filter_name, envir = parent.frame())
+        }
+    )
+
     return(res)
 }
 

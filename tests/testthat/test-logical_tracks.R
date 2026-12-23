@@ -2204,3 +2204,19 @@ test_that("emr_track.info of a logical track uses the own values of the records"
     expect_equal(unlist(emr_track.info("t_ref_2")[cols], use.names = FALSE), c(1, 1, 2, 2))
     expect_equal(emr_track.info("t_ref_all")[cols], emr_track.info("t_ref")[cols])
 })
+
+test_that("coverage of a logical track counts only its own records", {
+    emr_track.import("t_ref", space = "global", categorical = TRUE, src = data.frame(id = c(1, 1, 2, 2), time = 5, ref = c(1, -1, -1, 1), value = c(2, 4, 2, 4)))
+    withr::defer(emr_track.rm("t_ref", force = TRUE))
+    emr_track.logical.create("t_ref_2", "t_ref", 2)
+    points <- data.frame(id = 1:2, time = 5, ref = 2)
+    emr_filter.create("f_ref", points, keepref = TRUE)
+    withr::defer(emr_filter.rm("f_ref"))
+    ids <- data.frame(id = 1:2)
+
+    # only the record of id 2 has no reference and passes the filter
+    expect_equal(emr_ids_coverage(ids, "t_ref_2", filter = "f_ref"), c(t_ref_2 = 1))
+    expect_equal(emr_ids_coverage(ids, c("t_ref_2", "t_ref")), c(t_ref_2 = 2, t_ref = 2))
+    expect_equal(emr_ids_vals_coverage(ids, "t_ref_2", filter = "f_ref")$count, 1)
+    expect_equal(emr_ids_vals_coverage(ids, "t_ref_2")$count, 2)
+})

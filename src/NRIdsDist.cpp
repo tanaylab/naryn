@@ -1,5 +1,6 @@
 #include <algorithm>
 
+#include "EMRLogicalTrack.h"
 #include "EMRProgressReporter.h"
 #include "EMRTrack.h"
 #include "naryn.h"
@@ -78,7 +79,6 @@ SEXP emr_ids_dist_with_iterator(SEXP _ids, SEXP _tracks, SEXP _stime, SEXP _etim
             verror("'tracks' argument must be a vector of strings");
 
         vector<unsigned> ids;
-        vector<EMRTrack *> tracks;
         vector<unsigned> res;
         SEXP riterator;
         EMRProgressReporter progress;
@@ -98,20 +98,18 @@ SEXP emr_ids_dist_with_iterator(SEXP _ids, SEXP _tracks, SEXP _stime, SEXP _etim
 
         for (int i = 0; i < Rf_length(_tracks); ++i) {
             const char *trackname = CHAR(STRING_ELT(_tracks, i));
-            EMRTrack *track = g_db->track(trackname);
-            if (!track)
+            if (!g_db->track(trackname) && !g_db->logical_track(trackname))
                 verror("Track %s does not exist", trackname);
-            tracks.push_back(track);
         }
 
         rprotect(riterator = RSaneAllocVector(STRSXP, 1));
 
-        progress.init(tracks.size(), 1);
-        for (auto itrack = tracks.begin(); itrack != tracks.end(); ++itrack) {
+        progress.init(Rf_length(_tracks), 1);
+        for (int i = 0; i < Rf_length(_tracks); ++i) {
             unordered_set<unsigned> used_ids;
             NRTrackExprScanner scanner;
 
-            SET_STRING_ELT(riterator, 0, STRING_ELT(_tracks, itrack - tracks.begin()));
+            SET_STRING_ELT(riterator, 0, STRING_ELT(_tracks, i));
             scanner.report_progress(false);
             for (scanner.begin(riterator, NRTrackExprScanner::REAL_T, _stime, _etime, riterator, Rf_ScalarLogical(true), _filter); !scanner.isend(); scanner.next())
                 used_ids.insert(scanner.point().id);
@@ -183,7 +181,8 @@ SEXP emr_ids_vals_dist(SEXP _ids, SEXP _tracks, SEXP _stime, SEXP _etime, SEXP _
 
         for (int i = 0; i < Rf_length(_tracks); ++i) {
             const char *trackname = CHAR(STRING_ELT(_tracks, i));
-            EMRTrack *track = g_db->track(trackname);
+            const EMRLogicalTrack *logical_track = g_db->logical_track(trackname);
+            EMRTrack *track = g_db->track(logical_track ? logical_track->source.c_str() : trackname);
 
             if (!track)
                 verror("Track %s does not exist", trackname);
@@ -206,6 +205,12 @@ SEXP emr_ids_vals_dist(SEXP _ids, SEXP _tracks, SEXP _stime, SEXP _etime, SEXP _
             unordered_set<pair<uint64_t, uint64_t>> idval;
 
             (*itrack)->unique_vals(unique_vals);
+
+            const EMRLogicalTrack *logical_track = g_db->logical_track(CHAR(STRING_ELT(_tracks, itrack - tracks.begin())));
+            if (logical_track && logical_track->has_values()) {
+                const unordered_set<double> vals(logical_track->values.begin(), logical_track->values.end());
+                unique_vals.erase(remove_if(unique_vals.begin(), unique_vals.end(), [&vals](double val) { return !vals.count(val); }), unique_vals.end());
+            }
             tot_num_vals += unique_vals.size();
 
             for (vector<double>::const_iterator ival = unique_vals.begin(); ival != unique_vals.end(); ++ival)
@@ -251,7 +256,7 @@ SEXP emr_ids_vals_dist(SEXP _ids, SEXP _tracks, SEXP _stime, SEXP _etime, SEXP _
         rprotect(row_names = RSaneAllocVector(INTSXP, tot_num_vals));
 
         for (vector<EMRTrack *>::const_iterator itrack = tracks.begin(); itrack != tracks.end(); ++itrack)
-            SET_STRING_ELT(rtracks, itrack - tracks.begin(), Rf_mkChar((*itrack)->name()));
+            SET_STRING_ELT(rtracks, itrack - tracks.begin(), STRING_ELT(_tracks, itrack - tracks.begin()));
 
         for (int i = 0; i < NUM_COLS; i++)
             SET_STRING_ELT(col_names, i, Rf_mkChar(COL_NAMES[i]));

@@ -192,43 +192,6 @@ random_filter_name <- function(pattern) {
     basename(tempfile(pattern = pattern))
 }
 
-#' Create a filter for logical track
-#'
-#' @description This function is mostly for internal use. Please create a filter using \code{\link{emr_filter.create}}.
-#'
-#' @param ltrack name of logical track
-#' @param filter existing filter (the new filter would be added)
-#' @param filter_name name for the new filter (optional)
-#' @param env environment for the new filter (optional)
-#'
-#' @return a string with the logical track filter (i.e. filter for the values of the original track), added (with '&' operator) to the original filter (if exists).
-#'
-#'
-#' @examples
-#' .create_logical_track_filter("logical_track")
-#'
-#' @keywords internal
-#' @export
-.create_logical_track_filter <- function(ltrack, filter = NULL, filter_name = NULL, env = parent.frame()) {
-    ltrack <- emr_track.logical.info(ltrack)
-    if (is.null(filter_name)) {
-        filter_name <- random_filter_name("logical_filter_")
-        withr::defer(
-            emr_filter.rm(filter_name),
-            envir = env
-        )
-    }
-    emr_filter.create(filter_name, src = ltrack$source, val = ltrack$values, keepref = TRUE)
-
-    res <- filter_name
-    if (!is.null(filter)) {
-        res <- glue::glue("({filter_name}) & ({filter})")
-    }
-
-    return(res)
-}
-
-
 #' Get a list of logical track names which depend on the given src track
 #'
 #' @param src a string track name of a physical track
