@@ -1554,6 +1554,107 @@ test_that("emr_filter.attr.val changes work on logical track", {
     expect_equal(t1, t2)
 })
 
+# every way to reach the same filter should select the same points as emr_filter.create
+expect_same_filter <- function(filter, track, src, val = NULL, operator = "=") {
+    emr_filter.create("expected", src = src, val = val, operator = operator, keepref = TRUE)
+    expect_equal(emr_filter.attr.src(filter), src)
+    expect_equal(emr_filter.attr.val(filter), val)
+    expect_equal(emr_filter.info(filter)$operator, operator)
+    expect_equal(
+        emr_extract(track, iterator = track, filter = filter, keepref = TRUE, names = "val"),
+        emr_extract(track, iterator = track, filter = "expected", keepref = TRUE, names = "val")
+    )
+}
+
+test_that("emr_filter.attr.val changes the values selected by a filter on a logical track", {
+    emr_filter.clear()
+    withr::defer(clean_logical_tracks())
+
+    emr_track.logical.create("l1", "ph1", c(15, 16))
+    emr_filter.create("f1", src = "l1", val = 15, keepref = TRUE)
+    emr_filter.attr.val("f1", 16)
+    expect_same_filter("f1", "ph1", "l1", 16)
+    expect_equal(unique(emr_extract("ph1", iterator = "ph1", filter = "f1", keepref = TRUE)$ph1), 16)
+
+    # to values which are not in the logical track and back
+    emr_filter.attr.val("f1", 14)
+    expect_same_filter("f1", "ph1", "l1", 14)
+    expect_equal(nrow(emr_extract("ph1", iterator = "ph1", filter = "f1", keepref = TRUE)), 0)
+    emr_filter.attr.val("f1", 15)
+    expect_same_filter("f1", "ph1", "l1", 15)
+
+    emr_filter.attr.val("f1", NULL)
+    expect_same_filter("f1", "ph1", "l1")
+})
+
+test_that("emr_filter.attr.val works on a logical track without values", {
+    emr_filter.clear()
+    withr::defer(clean_logical_tracks())
+
+    emr_track.logical.create("alias", "ph1")
+    emr_filter.create("f1", src = "alias", val = 15, keepref = TRUE)
+    emr_filter.attr.val("f1", 16)
+    expect_same_filter("f1", "ph1", "alias", 16)
+
+    emr_track.logical.create("alias_num", "track0")
+    emr_filter.create("f2", src = "alias_num", val = 414, keepref = TRUE)
+    emr_filter.attr.val("f2", 700)
+    expect_same_filter("f2", "track0", "alias_num", 700)
+})
+
+test_that("emr_filter.attr.src works with a logical track without values", {
+    emr_filter.clear()
+    withr::defer(clean_logical_tracks())
+
+    emr_track.logical.create("alias", "ph1")
+    emr_track.logical.create("l1", "ph1", c(15, 16))
+
+    for (val in list(NULL, 15)) {
+        emr_filter.create("f1", src = "ph1", val = val, keepref = TRUE)
+        for (src in c("alias", "l1", "alias", "ph1", "l1", "ph1")) {
+            emr_filter.attr.src("f1", src)
+            expect_same_filter("f1", "ph1", src, val)
+        }
+    }
+
+    emr_track.logical.create("alias_num", "track0")
+    for (val in list(NULL, 414)) {
+        emr_filter.create("f2", src = "track0", val = val, keepref = TRUE)
+        for (src in c("alias_num", "track0")) {
+            emr_filter.attr.src("f2", src)
+            expect_same_filter("f2", "track0", src, val)
+        }
+    }
+})
+
+test_that("filter with an operator on a logical track selects only the values of the logical track", {
+    emr_filter.clear()
+    withr::defer(clean_logical_tracks())
+
+    emr_track.logical.create("l1", "ph1", c(14, 15, 16))
+    df <- emr_extract("ph1", keepref = TRUE, names = "val")
+
+    for (operator in c("<", "<=", ">", ">=")) {
+        for (val in c(10, 15, 20)) {
+            emr_filter.create("f1", src = "l1", val = val, operator = operator, keepref = TRUE)
+            expect_equal(emr_filter.info("f1")$operator, operator)
+            passed <- df[df$val %in% c(14, 15, 16) & match.fun(operator)(df$val, val), ]
+            expect_equal(emr_extract("ph1", iterator = "ph1", filter = "f1", keepref = TRUE)$ph1, passed$val)
+        }
+    }
+
+    expect_error(emr_filter.create("f1", src = "l1", operator = "<"), "one 'val'")
+    expect_error(emr_filter.create("f1", src = "l1", val = 15, operator = "!="), "not supported")
+
+    emr_filter.create("f1", src = "l1", val = 15, operator = ">", keepref = TRUE)
+    emr_filter.attr.val("f1", 14)
+    expect_same_filter("f1", "ph1", "l1", 14, ">")
+    emr_filter.attr.src("f1", "ph1")
+    expect_same_filter("f1", "ph1", "ph1", 14, ">")
+    emr_filter.attr.src("f1", "l1")
+    expect_same_filter("f1", "ph1", "l1", 14, ">")
+})
+
 # emr_track.info
 test_that("emr_track.info works for logical tracks", {
     withr::defer(clean_logical_tracks())
@@ -1902,4 +2003,265 @@ test_that("logical tracks are reloaded after switching dbs", {
     expect_length(emr_track.logical.ls(), 0)
     emr_db.connect(first_db)
     expect_equal(emr_track.logical.ls(), "l1")
+})
+
+test_that("an error in emr_track.info of a logical track keeps the db", {
+    withr::defer(clean_logical_tracks())
+    emr_track.logical.create("l1", "ph1", c(15, 16))
+    info <- emr_track.info("l1")
+
+    # in another process, since the session crashed
+    db <- get("EMR_GROOT", envir = .naryn)
+    res <- callr::r(function(db, lib_paths) {
+        .libPaths(lib_paths)
+        library(naryn)
+        emr_call <- getFromNamespace(".emr_call", "naryn")
+        emr_db.connect(db)
+        failed <- function(source, dir) {
+            tryCatch(
+                emr_call("emr_logical_track_user_info", "l1", source, dir, getFromNamespace(".emr_env", "naryn")()),
+                error = conditionMessage
+            )
+        }
+        list(failed("ph1", "/no/such/dir"), failed("no_such_track", db), emr_track.info("l1")$num.vals)
+    }, list(db, .libPaths()))
+    expect_match(res[[1]], "/no/such/dir")
+    expect_match(res[[2]], "no_such_track")
+    expect_equal(res[[3]], info$num.vals)
+})
+
+test_that("emr_track.logical.create of several tracks refuses a track that another session created", {
+    withr::defer(clean_logical_tracks())
+    emr_track.logical.create("l1", "ph1", 15)
+    db <- get("EMR_GROOT", envir = .naryn)
+    callr::r(function(db, lib_paths) {
+        .libPaths(lib_paths)
+        naryn::emr_db.connect(db)
+        naryn::emr_track.logical.create("theirs", "ph1", 15)
+    }, list(db, .libPaths()))
+    expect_error(emr_track.logical.create(c("theirs", "mine"), c("ph1", "ph1"), list(16, 16)), "Track theirs already exists")
+    expect_equal(emr_track.logical.info("theirs")$values, 15)
+    expect_false(emr_track.logical.exists("mine"))
+})
+
+test_that("emr_track.logical.create refuses values which cannot be stored", {
+    withr::defer(clean_logical_tracks())
+    for (values in list(numeric(0), 250.9, c(250, NA), NA_real_, NaN, Inf, 3e9, NA, "a")) {
+        expect_error(emr_track.logical.create("l1", "ph1", values), "invalid values parameter")
+        expect_error(emr_track.logical.create(c("l1", "l2"), c("ph1", "ph1"), list(15, values)), "invalid values parameter")
+        expect_equal(emr_track.logical.ls(), character(0))
+        expect_false(file.exists(logical_track_path("l1")))
+    }
+    emr_track.logical.create(c("l1", "l2"), c("ph1", "ph1"), list(NULL, c(-1, 15)))
+    logical_track_ok("l1", "ph1")
+    logical_track_ok("l2", "ph1", c(-1, 15))
+})
+
+test_that("emr_track.info of a logical track is the same as of a physical track with its records", {
+    withr::defer(clean_logical_tracks())
+    df <- data.frame(id = emr_track.ids("track0")$id[1:4], time = 1:4, value = c(0, 0.5, 1.2, 1.4))
+    emr_track.import("p_num", "global", categorical = FALSE, src = df)
+    emr_track.import("p_cat", "global", categorical = TRUE, src = dplyr::mutate(df, value = 0:3))
+    emr_track.import("p_zero", "global", categorical = TRUE, src = dplyr::mutate(df[1, ], value = 0))
+    emr_track.import("p_none", "global", categorical = TRUE, src = df[0, ])
+    withr::defer(emr_track.rm(c("p_num", "p_cat", "p_zero", "p_none"), force = TRUE))
+    emr_track.logical.create(c("l_num", "l_cat", "l_zero", "l_none"), c("p_num", rep("p_cat", 3)), list(NULL, NULL, 0, 17))
+
+    fields <- c("num.vals", "num.unique.vals", "min.val", "max.val", "min.id", "max.id", "min.time", "max.time")
+    for (track in c("num", "cat", "zero", "none")) {
+        expect_equal(emr_track.info(paste0("l_", track))[fields], emr_track.info(paste0("p_", track))[fields])
+    }
+})
+
+test_that("queries on logical tracks do not leave filters", {
+    withr::defer(clean_logical_tracks())
+    emr_filter.clear()
+    emr_vtrack.clear()
+    emr_track.logical.create("l1", "ph1", c(15, 16))
+    emr_vtrack.create("vt", "l1")
+    ids <- emr_track.ids("ph1")
+
+    emr_extract("l1")
+    emr_extract("vt")
+    emr_extract("track0", iterator = "l1")
+    emr_screen("l1 > 15")
+    emr_summary("l1")
+    emr_quantiles("l1")
+    emr_dist("l1", c(14, 15, 16))
+    emr_cor("l1", c(14, 15, 16), cor.exprs = "l1")
+    emr_ids_coverage(ids, "l1", stime = 1)
+    emr_ids_vals_coverage(ids, "l1")
+    emr_track.create("l1_copy", "global", categorical = FALSE, expr = "l1")
+    emr_track.rm("l1_copy", force = TRUE)
+    emr_track.info("l1")
+    expect_error(emr_extract("l1 + no_such_variable"))
+    expect_error(emr_extract("l1", filter = "no_such_filter"), "no_such_filter")
+    expect_equal(emr_filter.ls(), character(0))
+})
+
+test_that("emr_track.addto works on a logical track without values", {
+    withr::defer(clean_logical_tracks())
+    df <- data.frame(id = emr_track.ids("track0")$id[1:2], time = 1:2, value = c(5, 6))
+    emr_track.import("p1", "global", categorical = TRUE, src = df[1, ])
+    withr::defer(emr_track.rm("p1", force = TRUE))
+    emr_track.logical.create(c("l1", "l5"), c("p1", "p1"), list(NULL, 5))
+    emr_track.addto("l1", df[2, ], force = TRUE)
+    expect_equal(emr_extract("p1", names = "value")[, c("id", "time", "value")], df)
+    expect_error(emr_track.addto("l5", df[2, ], force = TRUE), "not part of the logical track")
+})
+
+test_that("a logical track is read-only when its source is", {
+    withr::defer(clean_logical_tracks())
+    df <- data.frame(id = emr_track.ids("track0")$id[1:2], time = 1:2, value = c(5, 6))
+    emr_track.import("p1", "global", categorical = TRUE, src = df)
+    withr::defer(emr_track.rm("p1", force = TRUE))
+    emr_track.logical.create("l1", "p1")
+
+    emr_track.readonly("p1", TRUE)
+    withr::defer(emr_track.readonly("p1", FALSE))
+    expect_true(emr_track.readonly("l1"))
+    expect_error(emr_track.addto("l1", df, force = TRUE), 'Cannot add data to track l1: its source track \\("p1"\\) is read-only')
+
+    emr_track.readonly("p1", FALSE)
+    expect_false(emr_track.readonly("l1"))
+    emr_track.readonly("l1", TRUE)
+    expect_true(emr_track.readonly("l1"))
+    expect_false(emr_track.readonly("p1"))
+})
+
+test_that("tracks which select different records cannot be used together without an iterator", {
+    withr::defer(clean_logical_tracks())
+    emr_filter.clear()
+    emr_vtrack.clear()
+    emr_track.logical.create(
+        c("la", "la2", "lb", "lall", "lall2"), rep("ph1", 5),
+        list(c(15, 16), c(16, 15), c(16, 17), NULL, NULL)
+    )
+    emr_vtrack.create("va", "la")
+    emr_vtrack.create("va_params", "la", params = 15)
+    emr_vtrack.create("vb", "lb")
+    emr_vtrack.create("vall", "ph1", time.shift = 1)
+
+    msg <- "Unable to implicitly set iterator policy.*select different records.*iterator"
+    for (exprs in list(c("la", "lb"), c("lb", "la"), c("va", "vb"), "ifelse(is.na(la), lb, la)", c("la", "ph1"), c("ph1", "la"), c("lall", "la"), c("vall", "va"))) {
+        expect_error(emr_extract(exprs), msg)
+        expect_equal(nrow(emr_extract(exprs, iterator = "ph1", keepref = TRUE)), emr_track.info("ph1")$num.vals)
+    }
+    expr <- "ifelse(is.na(la), lb, la)"
+    expect_error(emr_screen(paste(expr, "> 0")), msg)
+    expect_error(emr_summary(expr), msg)
+    expect_error(emr_quantiles(expr), msg)
+    expect_error(emr_dist("la", c(14, 15, 16), "lb", c(14, 15, 16)), msg)
+    expect_error(emr_cor("la", c(14, 15, 16), cor.exprs = "lb"), msg)
+    expect_error(emr_track.create("l1", "global", categorical = FALSE, expr = expr), msg)
+    expect_equal(emr_filter.ls(), character(0))
+
+    a <- emr_extract("la", names = "v")
+    for (exprs in list(c("la", "la"), c("la", "va"), c("va", "va_params"), c("la", "la2"))) {
+        expect_equal(emr_extract(exprs, names = c("v", "v2"))[, colnames(a)], a)
+    }
+    a <- emr_extract("ph1", names = "v")
+    for (exprs in list(c("ph1", "lall"), c("lall", "ph1"), c("lall", "lall2"), c("ph1", "vall"))) {
+        expect_equal(emr_extract(exprs, names = c("v", "v2"))[, 1:3], a[, 1:3])
+    }
+})
+
+test_that("emr_track.create works with an expression of several filters on a logical track", {
+    withr::defer(clean_logical_tracks())
+    withr::defer(emr_filter.clear())
+    emr_track.logical.create("l1", "ph1", c(15, 16))
+    emr_filter.create("f1", "ph1")
+    emr_filter.create("f2", "ph1", val = 15)
+    f1 <- "a variable of the caller"
+    for (filter in c("f1 & f2", "!f2", "f1 & (!f1 | f2)", "f2")) {
+        emr_track.create("l1_copy", "global", categorical = TRUE, expr = "l1", filter = filter, keepref = TRUE)
+        expect_equal(emr_extract("l1_copy", names = "v", keepref = TRUE), emr_extract("l1", names = "v", keepref = TRUE, filter = filter))
+        emr_track.create("l1_copy", "global", categorical = TRUE, expr = "l1", iterator = "l1", filter = filter, keepref = TRUE, override = TRUE)
+        expect_equal(emr_extract("l1_copy", names = "v", keepref = TRUE), emr_extract("l1", names = "v", keepref = TRUE, filter = filter))
+        emr_track.rm("l1_copy", force = TRUE)
+    }
+})
+
+test_that("a logical track with keepref has only its own records, also when references are missing", {
+    emr_track.import("dx_ref", space = "global", categorical = TRUE, src = data.frame(id = c(1, 1, 2, 2, 3), time = 5, ref = c(-1, 1, -1, 1, 0), value = c(4, 2, 2, 4, 1)))
+    withr::defer(emr_track.rm("dx_ref", force = TRUE))
+    emr_track.logical.create("dx_ref_12", "dx_ref", c(1, 2))
+    own <- data.frame(id = c(1, 2, 3), time = 5, ref = c(1, -1, 0))
+
+    expect_equal(emr_extract("dx_ref", iterator = "dx_ref_12", keepref = TRUE, names = "v")[, 1:3], own, ignore_attr = TRUE)
+    expect_equal(emr_extract("dx_ref_12", keepref = TRUE, names = "v")[, 1:3], own, ignore_attr = TRUE)
+    expect_equal(emr_extract("dx_ref", iterator = "dx_ref_12", keepref = TRUE, names = "v", filter = "dx_ref")[, 1:3], own, ignore_attr = TRUE)
+    expect_equal(emr_track.info("dx_ref_12")$num.vals, 3)
+})
+
+test_that("emr_track.info of a logical track uses the own values of the records", {
+    emr_track.import("t_ref", space = "global", categorical = TRUE, src = data.frame(id = 1, time = 5, ref = c(-1, 1), value = c(2, 4)))
+    withr::defer(emr_track.rm("t_ref", force = TRUE))
+    emr_track.logical.create("t_ref_2", "t_ref", 2)
+    emr_track.logical.create("t_ref_all", "t_ref")
+
+    cols <- c("num.vals", "num.unique.vals", "min.val", "max.val")
+    expect_equal(unlist(emr_track.info("t_ref_2")[cols], use.names = FALSE), c(1, 1, 2, 2))
+    expect_equal(emr_track.info("t_ref_all")[cols], emr_track.info("t_ref")[cols])
+})
+
+test_that("coverage of a logical track counts only its own records", {
+    emr_track.import("t_ref", space = "global", categorical = TRUE, src = data.frame(id = c(1, 1, 2, 2), time = 5, ref = c(1, -1, -1, 1), value = c(2, 4, 2, 4)))
+    withr::defer(emr_track.rm("t_ref", force = TRUE))
+    emr_track.logical.create("t_ref_2", "t_ref", 2)
+    points <- data.frame(id = 1:2, time = 5, ref = 2)
+    emr_filter.create("f_ref", points, keepref = TRUE)
+    withr::defer(emr_filter.rm("f_ref"))
+    ids <- data.frame(id = 1:2)
+
+    # only the record of id 2 has no reference and passes the filter
+    expect_equal(emr_ids_coverage(ids, "t_ref_2", filter = "f_ref"), c(t_ref_2 = 1))
+    expect_equal(emr_ids_coverage(ids, c("t_ref_2", "t_ref")), c(t_ref_2 = 2, t_ref = 2))
+    expect_equal(emr_ids_vals_coverage(ids, "t_ref_2", filter = "f_ref")$count, 1)
+    expect_equal(emr_ids_vals_coverage(ids, "t_ref_2")$count, 2)
+})
+
+test_that("a logical track finds values that a track cannot keep exactly", {
+    # tracks keep 4 byte floats: 1110008970 and 1110008971 become the same number
+    codes <- c(5, 1110008970, 1110008971, 1110021941)
+    ids <- sort(emr_track.ids("patients.dob")$id)[1:6]
+    records <- data.frame(id = ids, time = 5, value = codes[c(1, 2, 3, 4, 2, 3)])
+    emr_track.import("big_codes", space = "global", categorical = TRUE, src = records)
+    withr::defer(emr_track.rm("big_codes", force = TRUE))
+    for (dense in c(TRUE, FALSE)) {
+        if (!dense) {
+            records$id <- c(ids[1:5], max(emr_track.ids("patients.dob")$id))
+            emr_track.import("big_codes", space = "global", categorical = TRUE, src = records, override = TRUE)
+        }
+        for (code in codes) {
+            emr_track.logical.create("l_big", "big_codes", code)
+            emr_vtrack.create("v_big", "l_big", func = "exists")
+            found <- records$id[records$value %in% if (code %in% codes[2:3]) codes[2:3] else code]
+            expect_ids <- function(x) expect_equal(sort(unique(x$id)), found, info = paste(code, dense))
+            expect_ids(emr_extract("l_big"))
+            expect_ids(emr_extract("l_big", iterator = "l_big"))
+            expect_ids(emr_extract("l_big", iterator = "l_big", keepref = TRUE))
+            expect_ids(emr_extract("l_big", iterator = "big_codes") %>% dplyr::filter(!is.na(l_big)))
+            expect_ids(emr_extract("big_codes", iterator = "big_codes", filter = "l_big"))
+            expect_ids(emr_extract("big_codes", iterator = "big_codes", filter = emr_filter.create(NULL, "big_codes", val = code)))
+            expect_ids(emr_extract("big_codes", iterator = "big_codes", filter = emr_filter.create(NULL, "l_big", keepref = TRUE)))
+            expect_ids(emr_screen("v_big == 1", iterator = "big_codes"))
+            expect_ids(emr_track.ids("l_big"))
+            expect_equal(emr_track.info("l_big")$num.vals, length(found))
+            expect_equal(as.numeric(emr_track.unique("l_big")), as.numeric(unique(emr_extract("l_big")$l_big)))
+            expect_equal(emr_ids_coverage(data.frame(id = ids), "l_big")[["l_big"]], sum(ids %in% found))
+            expect_equal(sum(emr_ids_vals_coverage(data.frame(id = ids), "l_big")$count), sum(ids %in% found))
+            # val and params, as they were imported and as they are in the track
+            stored <- unique(emr_extract("l_big")$l_big)
+            for (val in list(code, stored, c(7, code))) {
+                expect_ids(emr_extract("big_codes", iterator = "big_codes", filter = emr_filter.create(NULL, "l_big", val = val)))
+                emr_vtrack.create("v_big", "l_big", func = "exists", params = val)
+                expect_ids(emr_screen("v_big == 1", iterator = "big_codes"))
+            }
+            expect_ids(emr_extract("big_codes", iterator = "big_codes", filter = emr_filter.create(NULL, "l_big", val = stored, operator = ">=")))
+            expect_equal(nrow(emr_extract("big_codes", iterator = "big_codes", filter = emr_filter.create(NULL, "l_big", val = stored, operator = ">"))), 0)
+            expect_equal(nrow(emr_extract("big_codes", iterator = "big_codes", filter = emr_filter.create(NULL, "l_big", val = 7))), 0)
+            emr_track.logical.rm("l_big", force = TRUE)
+        }
+    }
 })

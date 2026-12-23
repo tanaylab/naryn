@@ -16,8 +16,9 @@
     assign(".EMR_LIBDIR", path.package("naryn"), envir = .naryn)
 
     options(emr_multitasking = TRUE)
-    options(emr_min.processes = max(1, parallel::detectCores() * 0.2))
-    options(emr_max.processes = max(1, parallel::detectCores() * 0.8))
+    # Queries become slower with more than about 32 processes.
+    options(emr_min.processes = max(1, min(32, parallel::detectCores() * 0.2)))
+    options(emr_max.processes = max(1, min(32, parallel::detectCores() * 0.8)))
     options(emr_max.data.size = 10000000)
     options(emr_eval.buf.size = 1000)
     options(emr_quantile.edge.data.size = 100000)

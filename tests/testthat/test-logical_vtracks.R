@@ -596,6 +596,41 @@ test_that("emr_vtrack.attr.params works on logical tracks", {
     withr::defer(emr_track.rm("l1_ph", force = TRUE))
 })
 
+test_that("emr_vtrack.attr.params stores the new params of a vtrack on a logical track", {
+    emr_vtrack.clear()
+    withr::defer(clean_logical_tracks())
+
+    emr_track.logical.create("l1", "ph1", c(15, 16))
+    emr_track.logical.create("alias", "ph1")
+
+    emr_vtrack.create("vt", src = "l1", params = 15)
+    emr_vtrack.attr.params("vt", 16)
+    expect_equal(emr_vtrack.attr.params("vt"), 16)
+
+    emr_vtrack.attr.src("vt", "alias")
+    emr_vtrack.create("vt_expected", src = "alias", params = 16)
+    expect_equal(emr_extract("vt", iterator = "ph1", names = "val"), emr_extract("vt_expected", iterator = "ph1", names = "val"))
+
+    emr_vtrack.attr.params("vt", NULL)
+    expect_null(emr_vtrack.attr.params("vt"))
+})
+
+test_that("emr_vtrack.attr.src works when changed from logical to physical", {
+    emr_vtrack.clear()
+    withr::defer(clean_logical_tracks())
+
+    emr_track.logical.create("l1", "ph1", c(15, 16))
+
+    emr_vtrack.create("vt", src = "l1", params = c(14, 15))
+    emr_vtrack.attr.src("vt", "ph1")
+    expect_equal(emr_vtrack.attr.src("vt"), "ph1")
+    expect_equal(emr_vtrack.attr.params("vt"), c(14, 15))
+    expect_equal(emr_vtrack.info("vt")$src, "ph1")
+
+    emr_vtrack.create("vt_expected", src = "ph1", params = c(14, 15))
+    expect_equal(emr_extract("vt", iterator = "ph1", names = "val"), emr_extract("vt_expected", iterator = "ph1", names = "val"))
+})
+
 test_that("filter on vtrack based on logical track", {
     emr_filter.clear()
     emr_vtrack.clear()

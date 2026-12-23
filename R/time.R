@@ -240,7 +240,7 @@ emr_time2posix <- function(time, show_hour = FALSE, tz = "UTC") {
 #'
 #' @param time The time value to be converted.
 #' @param show_hour Logical value indicating whether to include the hour in the output. Default is FALSE.
-#' @param char A character string to be converted to EMR time.
+#' @param char A vector of character strings to be converted to EMR time. Each of them may come with or without the hour. The time zone of the session is not used.
 #'
 #' @return A character string representing the converted time value.
 #'
@@ -261,24 +261,59 @@ emr_time2posix <- function(time, show_hour = FALSE, tz = "UTC") {
 #'
 #' @export
 emr_time2char <- function(time, show_hour = FALSE) {
-    as.character(emr_time2posix(time, show_hour = show_hour))
+    # not as.character, which drops the hour of midnight
+    format(emr_time2posix(time, show_hour = show_hour), if (show_hour) "%Y-%m-%d %H:%M:%S" else "%Y-%m-%d")
 }
 
 #' @rdname emr_time2posix
 #' @export
 emr_posix2time <- function(posix) {
+    if (!is.object(posix) && !all(is.na(posix))) {
+        stop("'posix' must be dates, such as Date or POSIXct", call. = FALSE)
+    }
+
     day <- as.numeric(format(posix, "%d"))
     month <- as.numeric(format(posix, "%m"))
     year <- as.numeric(format(posix, "%Y"))
     hour <- as.numeric(format(posix, "%H"))
 
-    return(emr_date2time(day, month, year, hour))
+    time <- rep(NA_real_, length(posix))
+    known <- !is.na(posix)
+    if (any(known)) {
+        time[known] <- emr_date2time(day[known], month[known], year[known], hour[known])
+    }
+    return(time)
 }
 
 #' @rdname emr_time2char
 #' @export
 emr_char2time <- function(char) {
-    return(emr_posix2time(as.POSIXct(char)))
+    if (is.factor(char) || is.logical(char)) { # NA is logical
+        char <- as.character(char)
+    }
+    if (!is.character(char)) { # dates
+        if (!is.object(char) && !is.null(char)) {
+            stop("'char' must be strings or dates, such as Date or POSIXct", call. = FALSE)
+        }
+        return(emr_posix2time(char))
+    }
+
+    # Every string is converted by the first format that fits it: a vector may contain dates with and
+    # without the hour. In UTC, as in other time zones hours are skipped by daylight saving time.
+    # as.POSIXct ignores what follows a format, so the whole string is checked first.
+    form <- "^\\s*[0-9]+[-/][0-9]+[-/][0-9]+([T ]+[0-9]+(:[0-9]+(:[0-9]+([.][0-9]*)?)?)?Z?)?\\s*$"
+    str <- ifelse(grepl(form, char), sub("T", " ", char), NA)
+    formats <- c("%Y-%m-%d %H:%M:%OS", "%Y/%m/%d %H:%M:%OS", "%Y-%m-%d %H:%M", "%Y/%m/%d %H:%M", "%Y-%m-%d %H", "%Y/%m/%d %H", "%Y-%m-%d", "%Y/%m/%d")
+    posix <- as.POSIXct(str, format = formats[1], tz = "UTC")
+    for (format in formats[-1]) {
+        fits <- is.na(posix) & (grepl("%H", format) | !grepl("[0-9]\\s+[0-9]", str))
+        posix[fits] <- as.POSIXct(str[fits], format = format, tz = "UTC")
+    }
+    if (any(is.na(posix) & !is.na(char))) {
+        stop("character string is not in a standard unambiguous format", call. = FALSE)
+    }
+
+    return(emr_posix2time(posix))
 }
 
 #' Convert time periods to internal time format

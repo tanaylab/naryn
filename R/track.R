@@ -25,7 +25,7 @@
         if (length(attrs)) {
             attrs_table <- .emr_call("emr_get_tracks_attrs", tracks, attrs, .emr_env())
             for (i in 1:length(attrs)) {
-                tracks <- with(attrs_table, attrs_table[attr == attrs[i] & grepl(patterns[i], value), ])$track
+                tracks <- with(attrs_table, attrs_table[attr == attrs[i] & grepl(patterns[i], value, ignore.case = ignore.case, perl = perl, fixed = fixed, useBytes = useBytes), ])$track
                 attrs_table <- attrs_table[attrs_table$track %in% tracks, ]
                 if (!nrow(attrs_table)) {
                     return(character(0))
@@ -43,12 +43,6 @@
 
 .emr_track.filename <- function(track) {
     paste0(.emr_track.dir(track), "/", track, ".nrtrack")
-}
-
-.emr_dir.mv <- function(src, tgt) {
-    dir.create(tgt, mode = "0777")
-    file.copy(paste0(src, "/."), tgt, recursive = TRUE)
-    unlink(src, recursive = TRUE)
 }
 
 ._emr_backward_comp_space <- function(space) {
@@ -95,7 +89,8 @@
 #'
 #' Adding to a logical track adds the values to the underlying physical
 #' track, and is allowed only if all the values are within the logical
-#' track allowed values and only from a data frame \code{src}. Note that
+#' track allowed values (a logical track without values allows all of them) and
+#' only from a data frame \code{src}. Note that
 #' this might affect other logical tracks pointing to the same physical
 #' track and therefore requires confirmation from the user unless
 #' \code{force=TRUE}.
@@ -117,6 +112,14 @@ emr_track.addto <- function(track, src, force = FALSE, remove_unknown = FALSE) {
     }
     .emr_checkroot()
 
+    if (emr_track.logical.exists(track)) {
+        ltrack <- emr_track.logical.info(track)
+
+        if (emr_track.readonly(ltrack$source)) {
+            stop(sprintf("Cannot add data to track %s: its source track (\"%s\") is read-only.\n", track, ltrack$source), call. = FALSE)
+        }
+    }
+
     if (emr_track.readonly(track)) {
         stop(sprintf("Cannot add data to track %s: it is read-only.\n", track), call. = FALSE)
     }
@@ -130,13 +133,7 @@ emr_track.addto <- function(track, src, force = FALSE, remove_unknown = FALSE) {
             stop("Invalid format of src. Please provide a data frame with 'id','time','ref' and 'value' columns.")
         }
 
-        ltrack <- emr_track.logical.info(track)
-
-        if (emr_track.readonly(ltrack$source)) {
-            stop(sprintf("Cannot add data to track %s: it's source track (\"%s\") is read-only.\n", ltrack$source, track), call. = FALSE)
-        }
-
-        if (!all(src$value %in% ltrack$value)) {
+        if (!is.null(ltrack$values) && !all(.emr_float(src$value) %in% .emr_float(ltrack$values))) {
             stop(sprintf("src contains values which are not part of the logical track. You can add them directly to the physical track (\"%s\")", ltrack$source))
         }
 
@@ -269,6 +266,8 @@ emr_track.exists <- function(track, db_id = NULL) {
     }
     .emr_checkroot()
 
+    db_id <- normalize_db_id(db_id)
+
     if (length(track) == 1) {
         track_exists <- single_track_exists(track, db_id)
     } else {
@@ -276,6 +275,13 @@ emr_track.exists <- function(track, db_id = NULL) {
     }
 
     return(track_exists)
+}
+
+# The dbs are known by their absolute paths, see emr_db.connect
+normalize_db_id <- function(db_id) {
+    if (!is.null(db_id)) {
+        normalizePath(db_id, mustWork = FALSE)
+    }
 }
 
 single_track_exists <- function(track, db_id = NULL) {
@@ -444,7 +450,7 @@ emr_track.info <- function(track) {
 
     if (is.character(track) && emr_track.logical.exists(track)) {
         ltrack <- emr_track.logical.info(track)
-        res <- .emr_call("emr_logical_track_user_info", track, ltrack$source, NULL, NULL, ltrack$source, TRUE, .emr_filter(.create_logical_track_filter(track)), c(.naryn$EMR_ROOTS), .emr_env())
+        res <- .emr_call("emr_logical_track_user_info", track, ltrack$source, c(.naryn$EMR_ROOTS), .emr_env())
     } else {
         res <- .emr_call("emr_track_info", track, .emr_env())
     }
@@ -578,6 +584,7 @@ emr_track.current_db <- function(track, dataframe = FALSE) {
 #' @export emr_track.ls
 emr_track.ls <- function(..., db_id = NULL, ignore.case = FALSE, perl = FALSE, fixed = FALSE, useBytes = FALSE) {
     .emr_checkroot()
+    db_id <- normalize_db_id(db_id)
     if (!is.null(db_id)) {
         if (db_id == .naryn$EMR_GROOT) {
             return(emr_track.global.ls(..., ignore.case = ignore.case, perl = perl, fixed = fixed, useBytes = useBytes))
@@ -657,7 +664,7 @@ emr_track.mv <- function(src, tgt, space = NULL) {
     .emr_checkroot()
 
     if (!is.null(space)) {
-        space <- tolower(space)
+        space <- ._emr_backward_comp_space(space)
 
         if (emr_track.logical.exists(src) && space != .naryn$EMR_GROOT) {
             stop("cannot move logical tracks out of global space")
@@ -676,47 +683,12 @@ emr_track.mv <- function(src, tgt, space = NULL) {
         stop(sprintf("Filter %s already exists", tgt), call. = FALSE)
     }
 
-    attrs <- emr_track.attr.export(src)
-
-    if (emr_track.logical.exists(src)) {
-        ltrack <- emr_track.logical.info(src)
-        emr_track.logical.rm(src, force = TRUE)
-        emr_track.logical.create(tgt, ltrack$source, ltrack$values)
-        dirname1 <- .emr_track.logical.var.dir(src)
-        dirname2 <- .emr_track.logical.pyvar.dir(src)
-    } else {
-        # when moving a physical track we need
-        # to move all the ltracks which depend
-        # on it
-        db_id <- ._emr_backward_comp_space(space)
-
-        dependent_ltracks <- get_dependent_ltracks(src)
-        dirname1 <- .emr_track.var.dir(src)
-        dirname2 <- .emr_track.pyvar.dir(src)
-
-        .emr_call("emr_track_mv", src, tgt, db_id, .emr_env())
-
-        for (ltrack in dependent_ltracks) {
-            ltrack_info <- emr_track.logical.info(ltrack)
-            emr_track.logical.rm(ltrack, force = TRUE, rm_vars = FALSE)
-            emr_track.logical.create(ltrack, tgt, ltrack_info$values)
-        }
+    if (emr_track.logical.exists(tgt) || (emr_track.logical.exists(src) && emr_track.exists(tgt))) {
+        stop(sprintf("Track %s already exists", tgt), call. = FALSE)
     }
 
-    if (file.exists(dirname1)) {
-        .emr_dir.mv(dirname1, .emr_track.var.dir(tgt))
-    }
-
-    if (file.exists(dirname2)) {
-        .emr_dir.mv(dirname2, .emr_track.pyvar.dir(tgt))
-    }
-
-    # if track has atributes - move them as well
-    if (nrow(attrs) > 0) {
-        purrr::walk2(attrs$attr, attrs$value, ~ {
-            emr_track.attr.set(tgt, .x, .y)
-        })
-    }
+    # its attributes, its variables and the logical tracks that depend on it follow it
+    invisible(.emr_call("emr_track_mv", src, tgt, space, .emr_env()))
 }
 
 
@@ -784,7 +756,8 @@ emr_track.percentile <- function(track, val, lower = TRUE) {
 #' "readonly-ness" to the value indicated by 'readonly'.
 #'
 #' Logical tracks inherit their "readonly-ness" from the source
-#' physical tracks.
+#' physical tracks: a logical track is also R/O when its source is. Setting the
+#' property of a logical track does not change its source.
 #'
 #' Overriding a track also overrides it's "readonly-ness", it's
 #' "readonly-ness" will persist when the track is no longer overridden
@@ -821,10 +794,14 @@ emr_track.readonly <- function(track, readonly = NULL) {
 
     if (is.null(readonly)) {
         # read-only == no write permissions
-        if (file.access(file, 2) == 0) {
+        if (file.access(file, 2) != 0) {
+            return(TRUE)
+        }
+        if (!emr_track.logical.exists(track)) {
             return(FALSE)
         }
-        return(TRUE)
+        source <- emr_track.logical.info(track)$source
+        return(emr_track.exists(source) && emr_track.readonly(source))
     }
 
     if (readonly) {
@@ -919,28 +896,7 @@ remove_track <- function(track, force = TRUE, update = TRUE) {
     }
 
     if (answer == "Y" || answer == "YES") {
-        attr_fname <- .emr_track.attrs.fname(track)
-        if (file.exists(attr_fname)) {
-            unlink(attr_fname)
-        }
-
-
-        dirname1 <- .emr_track.var.dir(track)
-        dirname2 <- .emr_track.pyvar.dir(track)
-
-        for (ltrack in dependent_ltracks) {
-            emr_track.logical.rm(ltrack, force = TRUE)
-        }
-
-        .emr_call("emr_track_rm", track, update, new.env(parent = parent.frame()))
-
-        if (file.exists(dirname1)) {
-            unlink(dirname1, recursive = TRUE)
-        }
-
-        if (file.exists(dirname2)) {
-            unlink(dirname2, recursive = TRUE)
-        }
+        invisible(.emr_call("emr_track_rm", track, update, dependent_ltracks, new.env(parent = parent.frame())))
     }
 }
 
@@ -973,7 +929,7 @@ emr_track.unique <- function(track) {
         ltrack <- emr_track.logical.info(track)
         res <- .emr_call("emr_track_unique", ltrack$source, .emr_env())
         if (!is.null(ltrack$values)) {
-            res <- res[res %in% ltrack$values]
+            res <- res[res %in% .emr_float(ltrack$values)]
         }
     } else {
         res <- .emr_call("emr_track_unique", track, .emr_env())

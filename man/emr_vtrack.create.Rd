@@ -59,6 +59,9 @@ Time + X. Alternatively 'time.shift' can be a vector of two numbers, i.e.
 Both 'time.shift' parameter and 'time.shift' column within 'id.map' may be
 used simultaneously. In this case the time shifts are applied sequentially.
 
+The time shift of a filter whose source is the virtual track is added to the
+one of the virtual track.
+
 At the next step values from the data source 'src' that fall into the new
 id-time interval and pass the 'filter' are collected. 'src' may be either a
 track name or a list of two members: ID-Time Values table (see "User
@@ -66,7 +69,8 @@ Manual") and a logical. If the logical is 'TRUE', the data in the table is
 treated as categorical, otherwise as quantitative.
 
 If 'keepref' is 'TRUE' the reference of these values must match 'ref' unless
-either the reference or 'ref' are '-1'.
+either the reference or 'ref' are '-1'. If the iterator is 'src' itself and is
+used with 'keepref = TRUE', each of its records matches only itself.
 
 Function 'func' (with 'params') is applied then on the collected values and
 produces a single value which is considered to be the value of 'vtrack' for

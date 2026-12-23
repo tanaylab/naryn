@@ -143,6 +143,7 @@ inline bool EMRTimesIterator::next(const EMRPoint &jumpto)
         if (g_db->is_in_subset(m_point.id)) {
             m_iinterv = m_intervs.begin();
             m_point.timestamp.init(m_iinterv->stime, m_keepref ? 0 : EMRTimeStamp::NA_REFCOUNT);
+            return true;
         }
     }
 

@@ -175,7 +175,7 @@ One may coerce the track variable to behave like a scalar: by setting `emr_eval.
 
 #### Matching Reference in the Track Expression
 
-If the track expression contains a track (or virtual track) name, then the values from the track are fetched one-by-one into the identically named R variable based on `id`, `time` and `ref` of the iterator point. If however `ref` of the iterator point equals to `-1`, we treat it as a "wildcard": matching is required then only for `id` and `time`.
+If the track expression contains a track (or virtual track) name, then the values from the track are fetched one-by-one into the identically named R variable based on `id`, `time` and `ref` of the iterator point. If however `ref` of the iterator point equals to `-1`, we treat it as a "wildcard": matching is required then only for `id` and `time`. A track value whose own reference is `-1` matches every `ref` in the same way. The exception is a track which is its own iterator with `keepref=TRUE`: each point gets the value of its own record.
 
 "Wildcard" reference in the iterator might create a new issue: more than one track value might match then a single iterator point. In this case the value placed in the track variable (e.g. `mytrack`) depends on the type of the track. If the track is categorical the track variable is set to `-1`, otherwise it is set to the average of all matching values.
 
@@ -339,7 +339,7 @@ emr_extract("dense_track", iterator = iter, stime = 1, etime = 3)
 
 #### Implicit Iterator
 
-The iterator is set implicitly if its value remains `NULL` (which is the default). In that case the track expression is analyzed and searched for track names. If all the track variables or virtual track variables point to the same track, this track is used as a source for a track iterator. If more then one track appears in the track expression, an error message is printed out notifying ambiguity.
+The iterator is set implicitly if its value remains `NULL` (which is the default). In that case the track expression is analyzed and searched for track names. If all the track variables or virtual track variables point to the same track, this track is used as a source for a track iterator. If more then one track appears in the track expression, an error message is printed out notifying ambiguity. The same error is given when logical tracks which select different records of one physical track are used together, or such a logical track together with the physical track.
 
 #### Revealing Current Iterator Time
 
@@ -462,8 +462,8 @@ Naryn supports the following options. The options can be set/examined via R's `o
 |----------------------------------|---------------|------------------------------------------------------------------------------------------------------------------------------|
 | `emr_multitasking`               | `TRUE`        | Should the multitasking be allowed?                                                                                          |
 |                                  |               |                                                                                                                              |
-| `emr_min.processes`              | `8`           | Minimal number of processes launched when multitasking is invoked.                                                           |
-| `emr_max.processes`              | `20`          | Maximal number of processes launched when multitasking is invoked.                                                           |
+| `emr_min.processes`              | 20% of cores  | Minimal number of processes launched when multitasking is invoked. The default is at most 32.                                |
+| `emr_max.processes`              | 80% of cores  | Maximal number of processes launched when multitasking is invoked. The default is at most 32.                                |
 |                                  |               |                                                                                                                              |
 | `emr_max.data.size`              | `10000000`    | Maximal size of data sets (rows of a data frame, length of a vector, ...) stored in memory. Prevents excessive memory usage. |
 |                                  |               |                                                                                                                              |

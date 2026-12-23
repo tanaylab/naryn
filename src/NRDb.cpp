@@ -13,7 +13,14 @@
 
 extern "C" {
 
+// The db cannot be replaced by R code that a query evaluates: the query is using it
+static void check_no_query() {
+    if (Naryn::is_running())
+        rerror("The db cannot be connected or unloaded while a query is running");
+}
+
 SEXP emr_dbinit(SEXP _dbdirs, SEXP _load_on_demand, SEXP _do_load, SEXP envir) {
+    check_no_query();
     try {
         Naryn naryn(envir, false);
 
@@ -60,8 +67,10 @@ SEXP emr_dbreload(SEXP envir) {
 
         g_db->reload();
     } catch (TGLException &e) {
-        delete g_db;
-        g_db = NULL;
+        if (!Naryn::is_running()) { // otherwise the query that evaluates this call is using it
+            delete g_db;
+            g_db = NULL;
+        }
         rerror("%s", e.msg());
     } catch (const bad_alloc &e) {
         rerror("Out of memory");
@@ -71,6 +80,7 @@ SEXP emr_dbreload(SEXP envir) {
 }
 
 SEXP emr_dbunload(SEXP envir) {
+    check_no_query();
     try {
         Naryn naryn(envir, false);
 
@@ -115,9 +125,11 @@ SEXP emr_db_subset(SEXP _src, SEXP _fraction, SEXP _complementary,
                     verror("Track %s does not exist", src.c_str());
 
                 if (logical_track) {
-                    track = g_db->track(logical_track->source.c_str());
-                    unordered_set<double> vals(logical_track->values.begin(),
-                                               logical_track->values.end());
+                    track = g_db->logical_track_source(src);
+                }
+
+                if (logical_track && logical_track->has_values()) {
+                    unordered_set<double> vals = logical_track->record_values();
                     track->ids(ids, vals);
                 } else {
                     track->ids(ids);

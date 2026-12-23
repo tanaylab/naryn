@@ -40,7 +40,14 @@ SEXP emr_track_mv(SEXP _srctrack, SEXP _tgttrack, SEXP _db_id, SEXP _envir)
 
 		const char *src_trackname = CHAR(STRING_ELT(_srctrack, 0));
 		const char *tgt_trackname = CHAR(STRING_ELT(_tgttrack, 0));
+
+        if (g_db->logical_track_exists(src_trackname)) {
+            g_db->move_logical_track(src_trackname, tgt_trackname);
+            rreturn(R_NilValue);
+        }
+
         const EMRDb::TrackInfo *src_track_info = g_db->track_info(src_trackname);
+        string src_db_id;
         string db_id;
         int db_idx;
         bool mv_to_override = false;
@@ -49,9 +56,13 @@ SEXP emr_track_mv(SEXP _srctrack, SEXP _tgttrack, SEXP _db_id, SEXP _envir)
             verror("Track %s does not exist", src_trackname);
 
         EMRDb::check_track_name(tgt_trackname);
+        EMRDb::check_dob_change(src_trackname);
+        EMRDb::check_dob_change(tgt_trackname);
+
+        src_db_id = src_track_info->db_id;
 
         if (Rf_isNull(_db_id))
-            db_id = src_track_info->db_id;
+            db_id = src_db_id;
 
         else {
             db_id = CHAR(Rf_asChar(_db_id));
@@ -61,6 +72,12 @@ SEXP emr_track_mv(SEXP _srctrack, SEXP _tgttrack, SEXP _db_id, SEXP _envir)
                verror("%s directory is not set", db_id.c_str());
             }
         }
+
+        auto locks = g_db->lock_tracks({src_db_id, db_id}, true, true);
+
+        src_track_info = g_db->track_info(src_trackname);
+        if (!src_track_info || src_track_info->db_id != src_db_id)
+            verror("Track %s does not exist", src_trackname);
 
         if ((strcmp(tgt_trackname, g_db->dob_trackname()) == 0) && (g_db->get_db_idx(db_id) != 0)) {
             verror("Can not override %s track", g_db->dob_trackname());
@@ -78,9 +95,31 @@ SEXP emr_track_mv(SEXP _srctrack, SEXP _tgttrack, SEXP _db_id, SEXP _envir)
             verror("Cannot move track '%s' into itself.", src_trackname);
         }
 
+        // The logical tracks that depend on it follow it, unless they still have a source of this name
+        vector<string> ltracks;
+        if (src_db_id == g_db->grootdir() || strcmp(src_trackname, tgt_trackname))
+            ltracks = g_db->dependent_logical_tracks(src_trackname);
+        if (!ltracks.empty() && db_id != g_db->grootdir())
+            verror("Cannot move track %s to %s: it is the source of logical tracks (%s), and their source must be in the global db",
+                   src_trackname, db_id.c_str(), ltracks.front().c_str());
+
         string tgt_fname = db_id + string("/") + tgt_trackname + EMRDb::TRACK_FILE_EXT;
+        struct stat fs;
+        if (g_db->logical_track_exists(tgt_trackname))
+            verror("Track %s already exists", tgt_trackname);
+        // it might be hidden by the track of another db
+        if (!stat(tgt_fname.c_str(), &fs) && S_ISREG(fs.st_mode))
+            verror("Track %s already exists in db %s", tgt_trackname, db_id.c_str());
+
         vdebug("Moving track file %s to %s\n", src_track_info->filename.c_str(), tgt_fname.c_str());
-        FileUtils::move_file(src_track_info->filename.c_str(), tgt_fname.c_str());
+        g_db->remove_vars(db_id, tgt_trackname); // left behind by an earlier track
+        g_db->move_vars(src_db_id, src_trackname, db_id, tgt_trackname);
+        try {
+            FileUtils::move_file(src_track_info->filename.c_str(), tgt_fname.c_str());
+        } catch (...) {
+            g_db->move_vars(db_id, tgt_trackname, src_db_id, src_trackname);
+            throw;
+        }
 
         if (mv_to_override) {
             g_db->unload_track(tgt_trackname, true, true);    
@@ -88,6 +127,9 @@ SEXP emr_track_mv(SEXP _srctrack, SEXP _tgttrack, SEXP _db_id, SEXP _envir)
 
         g_db->unload_track(src_trackname, true);
         g_db->load_track(tgt_trackname, db_id);
+        if (!ltracks.empty())
+            g_db->set_logical_tracks_source(ltracks, tgt_trackname);
+        g_db->move_track_attrs(src_db_id, src_trackname, db_id, tgt_trackname);
         
 	} catch (TGLException &e) {
 		rerror("%s", e.msg());
@@ -97,7 +139,8 @@ SEXP emr_track_mv(SEXP _srctrack, SEXP _tgttrack, SEXP _db_id, SEXP _envir)
 	rreturn(R_NilValue);
 }
 
-SEXP emr_track_rm(SEXP _track, SEXP _update, SEXP _envir)
+// _ltracks: the logical tracks that depend on the track. They are removed with it.
+SEXP emr_track_rm(SEXP _track, SEXP _update, SEXP _ltracks, SEXP _envir)
 {
 	try {
 		Naryn naryn(_envir, Rf_asLogical(_update));
@@ -111,12 +154,39 @@ SEXP emr_track_rm(SEXP _track, SEXP _update, SEXP _envir)
             verror("update argument must be a logical value");
         }
 
+        if (!Rf_isString(_ltracks))
+            verror("'ltracks' argument must be a character vector");
+
+        set<string> ltracks;
+        for (int i = 0; i < Rf_length(_ltracks); ++i)
+            ltracks.insert(CHAR(STRING_ELT(_ltracks, i)));
+
 		const char *trackname = CHAR(STRING_ELT(_track, 0));
         vdebug("Removing track %s\n", trackname);
+        EMRDb::check_dob_change(trackname);
         const EMRDb::TrackInfo *track_info = g_db->track_info(trackname);
 
         if (!track_info){
             verror("Track %s does not exist", trackname);
+        }
+
+        string db_id = track_info->db_id;
+        set<string> db_ids{db_id};
+        if (!ltracks.empty())
+            db_ids.insert(g_db->grootdir());
+        auto locks = g_db->lock_tracks(db_ids, true, false);
+
+        track_info = g_db->track_info(trackname);
+        if (!track_info || track_info->db_id != db_id)
+            verror("Track %s does not exist", trackname);
+
+        vector<string> dependent_ltracks;
+        if (db_ids.count(g_db->grootdir()))
+            dependent_ltracks = g_db->dependent_logical_tracks(trackname);
+        for (const auto &ltrack : dependent_ltracks) {
+            if (!ltracks.count(ltrack))
+                verror("Track %s was not removed: another session has just created logical track %s, which depends on it",
+                       trackname, ltrack.c_str());
         }
 
         vdebug("Removing track file %s\n", track_info->filename.c_str());
@@ -125,8 +195,33 @@ SEXP emr_track_rm(SEXP _track, SEXP _update, SEXP _envir)
         }
 
         g_db->unload_track(trackname, true, !Rf_asLogical(_update));
+        for (const auto &ltrack : dependent_ltracks)
+            g_db->remove_logical_track(ltrack.c_str(), true, true);
+        g_db->remove_track_attrs(db_id, trackname);
+        g_db->remove_vars(db_id, trackname);
 
         } catch (TGLException &e) {
+		rerror("%s", e.msg());
+    } catch (const bad_alloc &e) {
+        rerror("Out of memory");
+    }
+	return R_NilValue;
+}
+
+// Moves the file to the variable of the track. If _filename is NULL, removes the variable.
+SEXP emr_track_change_var(SEXP _track, SEXP _var, SEXP _filename, SEXP _envir)
+{
+	try {
+		Naryn naryn(_envir);
+
+		if (!Rf_isString(_track) || Rf_length(_track) != 1)
+			verror("Track argument is not a string");
+
+        if (Rf_length(_var) != 1)
+            verror("'var' argument must be the name of a variable");
+
+        g_db->change_var(CHAR(STRING_ELT(_track, 0)), CHAR(Rf_asChar(_var)), Rf_isNull(_filename) ? NULL : CHAR(Rf_asChar(_filename)));
+	} catch (TGLException &e) {
 		rerror("%s", e.msg());
     } catch (const bad_alloc &e) {
         rerror("Out of memory");
@@ -230,10 +325,9 @@ SEXP emr_track_ids(SEXP _track, SEXP _envir)
             verror("Track %s does not exist", trackname);
 
         if (logical_track){
-            track = g_db->track(logical_track->source.c_str());
+            track = g_db->logical_track_source(trackname);
             if (logical_track->has_values()){
-                unordered_set<double> vals(logical_track->values.begin(),
-                                           logical_track->values.end());
+                unordered_set<double> vals = logical_track->record_values();
                 track->ids(ids, vals);
             } else {
                 track->ids(ids);
@@ -321,7 +415,7 @@ SEXP emr_track_percentile(SEXP _track, SEXP _value, SEXP _lower, SEXP _envir)
                     REAL(answer)[i] = R_FINITE(REAL(_value)[i]) ? track->percentile_lower(REAL(_value)[i]) : numeric_limits<double>::quiet_NaN();
             } else {
                 for (int i = 0; i < num_vals; ++i)
-                    REAL(answer)[i] = INTEGER(_value)[i] == NA_INTEGER ? track->percentile_lower(INTEGER(_value)[i]) : numeric_limits<double>::quiet_NaN();
+                    REAL(answer)[i] = INTEGER(_value)[i] != NA_INTEGER ? track->percentile_lower(INTEGER(_value)[i]) : numeric_limits<double>::quiet_NaN();
             }
         } else {
             if (Rf_isReal(_value)) {
@@ -329,7 +423,7 @@ SEXP emr_track_percentile(SEXP _track, SEXP _value, SEXP _lower, SEXP _envir)
                     REAL(answer)[i] = R_FINITE(REAL(_value)[i]) ? track->percentile_upper(REAL(_value)[i]) : numeric_limits<double>::quiet_NaN();
             } else {
                 for (int i = 0; i < num_vals; ++i)
-                    REAL(answer)[i] = INTEGER(_value)[i] == NA_INTEGER ? track->percentile_upper(INTEGER(_value)[i]) : numeric_limits<double>::quiet_NaN();
+                    REAL(answer)[i] = INTEGER(_value)[i] != NA_INTEGER ? track->percentile_upper(INTEGER(_value)[i]) : numeric_limits<double>::quiet_NaN();
             }
         }
 
@@ -405,46 +499,38 @@ SEXP emr_get_tracks_attrs(SEXP _tracks, SEXP _attrs, SEXP _envir)
 	return R_NilValue;
 }
 
-SEXP emr_set_track_attr(SEXP _track, SEXP _attr, SEXP _value, SEXP _update, SEXP _envir)
+// Sets attribute _attr[i] of _track[i] to _value[i]; a NULL _value removes the attributes
+SEXP emr_set_track_attr(SEXP _track, SEXP _attr, SEXP _value, SEXP _envir)
 {
     try {
-		Naryn naryn(_envir);
+        Naryn naryn(_envir);
 
-		// check the arguments
-		if (!Rf_isString(_track) || Rf_length(_track) != 1)
-			verror("'track' argument must be a string");
+        // check the arguments
+        if (!Rf_isString(_track) || Rf_length(_track) < 1)
+            verror("'track' argument must be a string");
 
-        if (!Rf_isString(_attr) || Rf_length(_attr) != 1)
+        if (!Rf_isString(_attr) || Rf_length(_attr) != Rf_length(_track))
             verror("'attr' argument must be a string");
 
-        if (!Rf_isNull(_value) && (!Rf_isString(_value) || Rf_length(_value) != 1))
+        if (!Rf_isNull(_value) && (!Rf_isString(_value) || Rf_length(_value) != Rf_length(_track)))
             verror("'value' argument must be a string");
 
-        const char *trackname = CHAR(Rf_asChar(_track));
-        const char *attr = CHAR(Rf_asChar(_attr));
-        const char *value = Rf_isNull(_value) ? NULL : CHAR(Rf_asChar(_value));
+        vector<string> tracks, attrs, values;
 
-        g_db->set_track_attr(trackname, attr, value, Rf_asLogical(_update));
-    } catch (TGLException &e) {
-		rerror("%s", e.msg());
-    } catch (const bad_alloc &e) {
-        rerror("Out of memory");
-    }
-	return R_NilValue;
-}
+        for (int i = 0; i < Rf_length(_track); ++i) {
+            tracks.push_back(CHAR(STRING_ELT(_track, i)));
+            attrs.push_back(CHAR(STRING_ELT(_attr, i)));
+            if (!Rf_isNull(_value))
+                values.push_back(CHAR(STRING_ELT(_value, i)));
+        }
 
-SEXP update_tracks_attrs_file(SEXP _db, SEXP _envir) {
-    try {
-        Naryn naryn(_envir, false);
-        string db_id = CHAR(Rf_asChar(_db));
-        g_db->update_tracks_attrs_file(db_id);
+        g_db->set_tracks_attrs(tracks, attrs, Rf_isNull(_value) ? NULL : &values);
     } catch (TGLException &e) {
         rerror("%s", e.msg());
     } catch (const bad_alloc &e) {
         rerror("Out of memory");
     }
-
-    rreturn(R_NilValue);
+    return R_NilValue;
 }
 
 // returns all the databases of a track

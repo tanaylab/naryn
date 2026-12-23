@@ -73,13 +73,20 @@
         params <- ltrack_info$values
     }
 
-    params <- params[params %in% ltrack_info$values]
+    params <- params[.emr_float(params) %in% .emr_float(ltrack_info$values)]
 
     if (length(params) == 0) {
         params <- NA
     }
 
     return(params)
+}
+
+.emr_vtrack_check_params <- function(params) {
+    .emr_check_not_empty(params, "params")
+    if (!length(params) == 1 && any(is.na(params))) {
+        stop("Invalid params used for vtrack. NA cannot be used as params together with other values")
+    }
 }
 
 #' Generate a default name for a virtual track
@@ -171,7 +178,7 @@ emr_vtrack.create_from_name <- function(vtrack_name) {
     }
 
     if (length(vtrack_name) > 1) {
-        return(purrr::map(emr_vtrack.create_from_name, vtrack_name))
+        return(purrr::map_chr(vtrack_name, emr_vtrack.create_from_name))
     }
 
     # src
@@ -186,8 +193,7 @@ emr_vtrack.create_from_name <- function(vtrack_name) {
     }
 
     # params
-    parsed_str <- stringr::str_match(vtrack_name, "\\bparams_(.+?)\\.kr")
-    parsed_str[, 2] <- gsub("\\..+", "", parsed_str[, 2])
+    parsed_str <- stringr::str_match(vtrack_name, "\\.func_.*params_((?:minus|[0-9._])+|NA|NaN)\\.kr[TF]")
     if (is.na(parsed_str[, 2])) {
         params_list <- NULL
     } else {
@@ -203,8 +209,7 @@ emr_vtrack.create_from_name <- function(vtrack_name) {
     }
 
     # time shift
-    parsed_str <- stringr::str_match(vtrack_name, "\\.ts_(.+)")
-    parsed_str[, 2] <- gsub("\\..+", "", parsed_str[, 2])
+    parsed_str <- stringr::str_match(vtrack_name, "\\.ts_((?:minus|[0-9._])+)(?:\\.filter_|$)")
     if (is.na(parsed_str[, 2])) {
         time_shift <- NULL
     } else {
@@ -213,7 +218,7 @@ emr_vtrack.create_from_name <- function(vtrack_name) {
         time_shift <- gsub("minus", "-", time_shift)
         time_shift <- as.numeric(time_shift)
         if (any(is.na(time_shift))) {
-            stop("Couldn't parse time.shift. Did you create the name using emr_track.name?", call. = FALSE)
+            stop("Couldn't parse time.shift. Did you create the name using emr_vtrack.name?", call. = FALSE)
         }
     }
 
@@ -255,6 +260,9 @@ emr_vtrack.create_from_name <- function(vtrack_name) {
 #' Both 'time.shift' parameter and 'time.shift' column within 'id.map' may be
 #' used simultaneously. In this case the time shifts are applied sequentially.
 #'
+#' The time shift of a filter whose source is the virtual track is added to the
+#' one of the virtual track.
+#'
 #' At the next step values from the data source 'src' that fall into the new
 #' id-time interval and pass the 'filter' are collected. 'src' may be either a
 #' track name or a list of two members: ID-Time Values table (see "User
@@ -262,7 +270,8 @@ emr_vtrack.create_from_name <- function(vtrack_name) {
 #' treated as categorical, otherwise as quantitative.
 #'
 #' If 'keepref' is 'TRUE' the reference of these values must match 'ref' unless
-#' either the reference or 'ref' are '-1'.
+#' either the reference or 'ref' are '-1'. If the iterator is 'src' itself and is
+#' used with 'keepref = TRUE', each of its records matches only itself.
 #'
 #' Function 'func' (with 'params') is applied then on the collected values and
 #' produces a single value which is considered to be the value of 'vtrack' for
@@ -397,9 +406,7 @@ emr_vtrack.create <- function(vtrack, src, func = NULL, params = NULL, keepref =
         stop(sprintf("Filter %s already exists (you cannot create a virtual track named as an existing filter)", vtrack), call. = FALSE)
     }
 
-    if (!length(params) == 1 && any(is.na(params))) {
-        stop("Invalid params used for vtrack. NA cannot be used as params together with other values")
-    }
+    .emr_vtrack_check_params(params)
 
     logical <- NULL
 
@@ -489,6 +496,11 @@ emr_vtrack.attr.src <- function(vtrack, src) {
         .emr_call("emr_check_vtrack_attr_src", src, .emr_env())
         emr_vtrack.rm(vtrack)
         vtrack.var$src <- src
+
+        if (is_logical_vtrack) {
+            vtrack.var$params <- vtrack.var$logical$params
+            vtrack.var$logical <- NULL
+        }
     }
 
     .naryn$EMR_VTRACKS[[vtrack]] <- vtrack.var
@@ -539,8 +551,12 @@ emr_vtrack.attr.params <- function(vtrack, params) {
         } else {
             return(vtrack.var$params)
         }
-    } else if (is_logical_vtrack) {
-        vtrack.var$logical$params <- params
+    }
+
+    .emr_vtrack_check_params(params)
+
+    if (is_logical_vtrack) {
+        .naryn$EMR_VTRACKS[[vtrack]]$logical["params"] <- list(params)
         params <- .emr_vtrack_calc_logical_params(vtrack.var$logical$src, params)
     }
 
@@ -609,10 +625,10 @@ emr_vtrack.attr.id.map <- function(vtrack, id.map) {
     }
 
     if (missing(id.map)) {
-        vtrack.var$id.map
+        vtrack.var$id_map
     } else {
         .emr_call("emr_check_vtrack_attr_id_map", id.map, .emr_env())
-        .naryn$EMR_VTRACKS[[vtrack]]["id.map"] <- list(id.map)
+        .naryn$EMR_VTRACKS[[vtrack]]["id_map"] <- list(id.map)
         return(NULL)
     }
 }
