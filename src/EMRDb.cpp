@@ -1727,6 +1727,7 @@ void EMRDb::unload_track(const char *track_name, const bool& overridden, const b
         return;
 
     string db_id = itrack->second.db_id;
+    vector<string> hidden_in; // the dbs that hold a copy of the track
     int lock_fd = -1;
     BufferedFile bf;
 
@@ -1772,6 +1773,7 @@ void EMRDb::unload_track(const char *track_name, const bool& overridden, const b
             
         }
 
+        hidden_in = itrack->second.dbs;
         unload(itrack->second);
         m_tracks.erase(track_name);
 
@@ -1792,6 +1794,12 @@ void EMRDb::unload_track(const char *track_name, const bool& overridden, const b
     }
 
     if (lock_fd != -1) release_writer_lock(lock_fd);
+
+    // a call that is nested in a query does not refresh the db
+    if (!soft && Naryn::is_nested()) {
+        for (const string &hidden_db_id : hidden_in)
+            load_track_list(hidden_db_id, NULL, true);
+    }
 }
 
 EMRDb::Track2Attrs EMRDb::get_tracks_attrs(const vector<string> &tracks, vector<string> &attrs) {
