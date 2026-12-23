@@ -1185,3 +1185,29 @@ test_that("a new track does not replace a file that is not in the list of tracks
     emr_track.create("t", "global", FALSE, "tb * 5", override = TRUE)
     expect_equal(emr_extract("t")$t, 5)
 })
+
+test_that("the type of the source of a new logical track is read from its file", {
+    skip_on_cran()
+    db <- fresh_db("lock_db_source_type")
+    import_track("src", 1:2)
+    invisible(emr_track.info("src")) # in memory now
+    for (categorical in c(FALSE, TRUE)) {
+        lock <- lock_file(file.path(db, ".logical_tracks"))
+        job <- parallel::mcparallel(tryCatch(emr_track.logical.create("l", "src", 1), error = conditionMessage))
+        Sys.sleep(1)
+        import_file <- file.path(db, "src.nrtrack")
+        # the type is changed by another db, as its file cannot be replaced through a locked list
+        other <- file.path(tempdir(), "lock_db_source_type_other")
+        in_other_process({
+            fresh_db("lock_db_source_type_other")
+            import_track("src", 1:2, categorical = categorical)
+        })
+        file.rename(file.path(other, "src.nrtrack"), import_file)
+        unlock_file(lock)
+        res <- collect_process(job)
+        if (categorical) expect_null(res) else expect_match(res, "not categorical")
+        expect_equal(emr_track.logical.ls(), if (categorical) "l" else character())
+        invisible(emr_db.reload())
+        invisible(emr_track.info("src"))
+    }
+})

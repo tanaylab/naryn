@@ -63,6 +63,9 @@ public:
 
     unsigned flags() const { return m_flags; }
     bool     is_categorical() const { return m_flags & IS_CATEGORICAL; }
+
+    // The same, read from the file of a track
+    static bool is_categorical(const char *filename);
     bool     is_quantitative() const { return !is_categorical(); }
 
     unsigned minid() const { return m_min_id; }
