@@ -324,13 +324,6 @@ void NRTrackExpressionVars::add_vtrack_var(const string &vtrack, SEXP rvtrack, b
 
                 EMRTrackData<float> track_data_float;
                 EMRTrackData<double> track_data_double;
-                vector<string> track_expr;
-
-                track_expr.push_back(imanager.name);
-
-                NRTrackExprScanner scanner;
-
-                scanner.report_progress(false);
 
                 // the hours at which the virtual track looks: the time shifts of the id map are added to its own
                 int64_t min_shift = 0;
@@ -347,16 +340,31 @@ void NRTrackExpressionVars::add_vtrack_var(const string &vtrack, SEXP rvtrack, b
 
                 const int64_t max_hour = EMRTimeStamp::MAX_HOUR;
 
-                for (scanner.begin(track_expr, NRTrackExprScanner::REAL_T,
-                                   min(max((int64_t)stime + imanager.sshift + min_shift, (int64_t)0), max_hour),
-                                   min(max((int64_t)etime + imanager.eshift + max_shift, (int64_t)0), max_hour),
-                                   false, R_NilValue, true, rfilter); !scanner.isend(); scanner.next())
-                {
-                    if (track->data_type() == EMRTrack::FLOAT) {
-                        track_data_float.add(scanner.point().id, scanner.point().timestamp, scanner.real());
-                    } else {
-                        track_data_double.add(scanner.point().id, scanner.point().timestamp, scanner.real());
-                    }
+                const unsigned from = min(max((int64_t)stime + imanager.sshift + min_shift, (int64_t)0), max_hour);
+                const unsigned to = min(max((int64_t)etime + imanager.eshift + max_shift, (int64_t)0), max_hour);
+
+                // Not a scan of a track expression: at a record without a reference its value is that of all the
+                // records of the hour.
+                NRIteratorFilter filter;
+                filter.init(rfilter, from, to);
+
+                EMRTrack::Iterator itr(track, from, to);
+                for (itr.begin(); !itr.isend();) {
+                    const EMRPoint &point = itr.point();
+
+                    check_interrupt();
+                    if (filter.is_passed(point)) {
+                        if (track->data_type() == EMRTrack::FLOAT)
+                            track_data_float.add(point.id, point.timestamp, itr.val());
+                        else
+                            track_data_double.add(point.id, point.timestamp, itr.val());
+                        itr.next();
+                    } else if (filter.jumpto().id == (unsigned)-1)
+                        break;
+                    else if (filter.jumpto().id == point.id && filter.jumpto().timestamp.hour() == point.timestamp.hour())
+                        itr.next();
+                    else
+                        itr.next(filter.jumpto());
                 }
 
                 if (track->data_type() == EMRTrack::FLOAT) {

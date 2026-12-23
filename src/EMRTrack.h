@@ -166,6 +166,9 @@ public:
 
 		EMRPoint &point() { return m_point; }
 
+        // the value of the current record
+        double val() const { return m_track->val(*this); }
+
 		// returns the maximal number of points iterator might produce;
 		// note size() returns only the potential upper bound which can be used in conjunction with idx() for progress estimation
 		unsigned size() const { return m_track->size(); }
@@ -223,6 +226,7 @@ protected:
 
 	virtual bool begin(Iterator &itr) = 0;
 	virtual bool next(Iterator &itr) = 0;
+    virtual double val(const Iterator &itr) const = 0;
     virtual bool next(Iterator &itr, const EMRPoint &jumpto) = 0; // reference in jumpto is ignored
 
     template <class T>

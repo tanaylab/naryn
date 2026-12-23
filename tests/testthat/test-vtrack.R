@@ -913,3 +913,17 @@ test_that("size and exists are 0 when the window ends before time 0", {
     expect_true(all(is.na(emr_extract("v_early", iterator = "early_cat", names = "v")$v)))
     emr_vtrack.rm("v_early")
 })
+
+test_that("a virtual track with a filter sees each record with its own value", {
+    # the record without a reference shares its hour with another record
+    emr_track.import("dx_own", space = "global", categorical = TRUE, src = data.frame(id = c(1, 1, 2), time = 5, ref = c(-1, 1, -1), value = c(3, 5, 3)))
+    withr::defer(emr_track.rm("dx_own", force = TRUE))
+    emr_track.logical.create("dx_own_3", "dx_own", 3)
+    points <- data.frame(id = 1:3, time = 5)
+    emr_vtrack.create("v_own", "dx_own", func = "exists", params = 3, filter = "dx_own")
+    withr::defer(emr_vtrack.rm("v_own"))
+    expect_equal(emr_extract("v_own", iterator = points, names = "v")$v, c(1, 1, 0))
+    expect_equal(emr_extract("1", iterator = points, filter = "v_own")$id, 1:2)
+    emr_vtrack.create("v_own", "dx_own_3", func = "size", filter = "dx_own_3")
+    expect_equal(emr_extract("v_own", iterator = points, names = "v")$v, c(1, 1, 0))
+})

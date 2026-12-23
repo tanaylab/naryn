@@ -76,6 +76,7 @@ protected:
 
 	virtual bool begin(Iterator &itr);
 	virtual bool next(Iterator &itr);
+    virtual double val(const Iterator &itr) const { return m_recs[itr.m_rec_idx].v(); }
     virtual bool next(Iterator &itr, const EMRPoint &jumpto);
 };
 
