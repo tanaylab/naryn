@@ -1608,30 +1608,6 @@ test_that("filter with expiration uses the time.shift of the virtual track", {
     expect_error(emr_filter.create("f3", "vt", expiration = 1, keepref = TRUE), "'expiration' cannot be used")
 })
 
-test_that("names of filters are exact and are read back", {
-    emr_filter.clear()
-    # names which did not lose anything stay as they are
-    expect_equal(emr_filter.name("ph1", val = c(5, 0.5, 100000, -3, 12345678)), "f_ph1.krF.vals_minus3_0.5_100000_12345678_5")
-    expect_equal(emr_filter.name("ph1", time.shift = c(-262800, 0), expiration = 8760), "f_ph1.krF.ts_minus262800_0.exp_8760")
-
-    vals <- c(99999, 100000, -99999, 99995, 1.23456, 1.235, 0.1 + 0.2, 0.3, 1e-10 + 1, -123456.789)
-    names <- purrr::map_chr(vals, ~ emr_filter.create(NULL, "ph1", val = .x))
-    expect_equal(anyDuplicated(names), 0)
-    expect_equal(names[1:5], paste0("f_ph1.krF.vals_", c("99999", "100000", "minus99999", "99995", "1.23456")))
-    for (name in names) emr_filter.create_from_name(name)
-    expect_identical(purrr::map_dbl(names, emr_filter.attr.val), vals)
-
-    name <- emr_filter.name("ph1", time.shift = c(-99999, 0), expiration = 99999)
-    expect_equal(name, "f_ph1.krF.ts_minus99999_0.exp_99999")
-    emr_filter.create_from_name(name)
-    expect_equal(emr_filter.attr.time.shift(name), c(-99999, 0))
-    expect_equal(emr_filter.attr.expiration(name), 99999)
-
-    expect_error(emr_filter.name("ph1", time.shift = 1:3), "cannot parse time.shift argument$")
-    expect_error(emr_filter.create_from_name("f1"), "using emr_filter.name")
-    expect_error(emr_filter.create_from_name("f_ph1.krF.vals_a"), "using emr_filter.name")
-})
-
 test_that("filter which is not a string with an expression is refused", {
     emr_filter.clear()
     emr_vtrack.clear()
@@ -1674,6 +1650,30 @@ test_that("val of a filter on a logical track must be numeric", {
     expect_false(emr_filter.exists("f1"))
 })
 
+test_that("names of filters are exact and are read back", {
+    emr_filter.clear()
+    # names which did not lose anything stay as they are
+    expect_equal(emr_filter.name("ph1", val = c(5, 0.5, 100000, -3, 12345678)), "f_ph1.krF.vals_minus3_0.5_100000_12345678_5")
+    expect_equal(emr_filter.name("ph1", time.shift = c(-262800, 0), expiration = 8760), "f_ph1.krF.ts_minus262800_0.exp_8760")
+
+    vals <- c(99999, 100000, -99999, 99995, 1.23456, 1.235, 0.1 + 0.2, 0.3, 1e-10 + 1, -123456.789)
+    names <- purrr::map_chr(vals, ~ emr_filter.create(NULL, "ph1", val = .x))
+    expect_equal(anyDuplicated(names), 0)
+    expect_equal(names[1:5], paste0("f_ph1.krF.vals_", c("99999", "100000", "minus99999", "99995", "1.23456")))
+    for (name in names) emr_filter.create_from_name(name)
+    expect_identical(purrr::map_dbl(names, emr_filter.attr.val), vals)
+
+    name <- emr_filter.name("ph1", time.shift = c(-99999, 0), expiration = 99999)
+    expect_equal(name, "f_ph1.krF.ts_minus99999_0.exp_99999")
+    emr_filter.create_from_name(name)
+    expect_equal(emr_filter.attr.time.shift(name), c(-99999, 0))
+    expect_equal(emr_filter.attr.expiration(name), 99999)
+
+    expect_error(emr_filter.name("ph1", time.shift = 1:3), "cannot parse time.shift argument$")
+    expect_error(emr_filter.create_from_name("f1"), "using emr_filter.name")
+    expect_error(emr_filter.create_from_name("f_ph1.krF.vals_a"), "using emr_filter.name")
+})
+
 test_that("filter on a virtual track with a long filter works", {
     load_vtrack_filter_db()
     fnames <- paste0("filter_with_a_long_name_", 1:12)
@@ -1681,4 +1681,127 @@ test_that("filter on a virtual track with a long filter works", {
     emr_vtrack.create("vt", "t_all", filter = paste(fnames, collapse = " | "))
     emr_filter.create("f", "vt")
     expect_equal(filter_points("f", "t_all"), filter_points("t_some", "t_all"))
+})
+
+test_that("filter on a virtual track whose filter is a table of the caller works", {
+    load_vtrack_filter_db()
+    local_points <- emr_extract("t_some")
+    emr_vtrack.create("vt", "t_all", filter = "local_points")
+    emr_filter.create("f", "vt")
+    expect_equal(emr_extract("t_all", iterator = "t_all", filter = "f"), emr_extract("t_all", iterator = "t_all", filter = "t_some"))
+    expect_equal(emr_extract("t_all", iterator = "t_all", filter = "vt"), emr_extract("t_all", iterator = "t_all", filter = "t_some"))
+    expect_equal(emr_summary("t_all", iterator = "t_all", filter = "f"), emr_summary("t_all", iterator = "t_all", filter = "t_some"))
+    expect_equal(emr_ids_coverage(emr_track.ids("t_all"), "t_all", filter = "f"), emr_ids_coverage(emr_track.ids("t_all"), "t_all", filter = "t_some"))
+})
+
+test_that("time shifts of a filter and of its virtual track are both applied", {
+    load_vtrack_filter_db()
+    id <- emr_track.ids("t_all")$id[1]
+    emr_track.import("t_grid", space = "global", categorical = TRUE, src = data.frame(id = id, time = 1:10, value = 1))
+    emr_track.import("t_event", space = "global", categorical = TRUE, src = data.frame(id = id, time = 5, value = 5))
+    selected <- function(vt_shift, filter_shift, ...) {
+        emr_vtrack.create("vt", "t_event", time.shift = vt_shift)
+        emr_filter.create("f", "vt", time.shift = filter_shift, ...)
+        emr_extract("t_grid", iterator = "t_grid", filter = "f")$time
+    }
+    expect_equal(selected(1, 1), 3)
+    expect_equal(selected(1, 1, val = 5), 3)
+    expect_equal(selected(c(-1, 1), c(-1, 1)), 3:7)
+    expect_equal(selected(c(-1, 1), c(-1, 1), val = 5), 3:7)
+    expect_equal(selected(1, 2), 2)
+    expect_equal(selected(c(1, -1), 2), 2:4)
+
+    # without an iterator as well
+    emr_vtrack.create("vt", "t_event", time.shift = 1)
+    emr_filter.create("f", "vt", time.shift = 2)
+    expect_equal(emr_extract("t_grid", filter = "f")$time, 2)
+})
+
+# A filter without val selects the points at which there is a record of the virtual track. The default function
+# has a value exactly there.
+test_that("filter on a virtual track selects the points at which the virtual track has records", {
+    id_map <- load_vtrack_filter_db()
+    withr::defer(clean_logical_tracks())
+    ids <- id_map$id1
+    df <- data.frame(id = rep(ids, 3), time = rep(c(2, 3, 3), each = 4), ref = rep(c(0, 0, 1), each = 4), value = c(5:7, 5, 6, 6, 7, 5, 7, 5, 6, 6))
+    points <- expand.grid(id = ids, time = 1:5, ref = 0:1)
+    emr_track.import("t_points", space = "global", categorical = TRUE, src = data.frame(points, value = 1))
+    emr_track.import("t_cat", space = "global", categorical = TRUE, src = df)
+    emr_track.import("t_num", space = "global", categorical = FALSE, src = df)
+    emr_track.logical.create(c("l_alias", "l_vals"), c("t_cat", "t_cat"), list(NULL, c(5, 7)))
+    emr_filter.create("some", "t_cat", val = c(5, 6), keepref = TRUE)
+
+    grid <- expand.grid(
+        src = c("t_cat", "t_num", "l_alias", "l_vals", "table"),
+        func = c("default", "exists", "size", "stddev", "earliest"),
+        params = c("NULL", "5", "NA"),
+        vt_shift = c("NULL", "1", "c(-1, 1)"),
+        shift = c("NULL", "1", "c(0, 2)"),
+        id_map = c(FALSE, TRUE),
+        filter = c("NULL", "'some'"),
+        vt_keepref = c(FALSE, TRUE),
+        keepref = c(FALSE, TRUE),
+        iterator = c("t_points", "t_cat"),
+        stringsAsFactors = FALSE
+    ) %>%
+        dplyr::filter(
+            !(func == "stddev" & src != "t_num"), !(func == "exists" & src == "t_num"),
+            !(params != "NULL" & src == "t_num"), !(filter != "NULL" & src == "table"),
+            !(vt_keepref & (vt_shift != "NULL" | !(func %in% c("default", "exists")))),
+            !(keepref & shift != "NULL")
+        )
+    set.seed(60427)
+    grid <- grid[sample(nrow(grid), 150), ]
+
+    value <- function(x) eval(parse(text = x))
+    for (i in seq_len(nrow(grid))) {
+        x <- grid[i, ]
+        src <- if (x$src == "table") list(df, TRUE) else x$src
+        create <- function(vtrack, func, keepref, time.shift) {
+            emr_vtrack.create(vtrack, src,
+                func = func, params = value(x$params), keepref = keepref,
+                time.shift = time.shift, id.map = if (x$id_map) id_map, filter = value(x$filter)
+            )
+        }
+        shift <- value(x$shift)
+        vt_shift <- value(x$vt_shift)
+        sum_shift <- if (is.null(shift) || is.null(vt_shift)) c(shift, vt_shift) else range(shift) + range(vt_shift)
+
+        create("vt", if (x$func != "default") x$func, x$vt_keepref, vt_shift)
+        create("vt_expected", NULL, (x$vt_keepref || x$keepref) && is.null(sum_shift), sum_shift)
+        emr_filter.create("f", "vt", time.shift = shift, keepref = x$keepref)
+
+        expect_equal(filter_points("f", x$iterator), vtrack_points("vt_expected", x$iterator), info = paste(names(x), x, collapse = ", "))
+    }
+    expect_equal(emr_vtrack.ls(), c("vt", "vt_expected"))
+})
+
+test_that("filter with val on exists and size of a virtual track with a filter sees the points without records", {
+    load_vtrack_filter_db()
+    emr_filter.create("five", "t_all", val = 5)
+    for (func in c("exists", "size")) {
+        emr_vtrack.create("vt", "t_all", func = func, params = 5, filter = "five")
+        emr_filter.create("f", "vt", val = 0)
+        res <- emr_extract("t_all", iterator = "t_all", filter = "f")
+        expect_equal(sort(unique(res$t_all)), 6:8)
+    }
+})
+
+test_that("filter on a virtual track counts NaN values as a filter on its source does", {
+    load_vtrack_filter_db()
+    df <- data.frame(id = emr_track.ids("t_all")$id[1:2], time = 1:2, value = c(NaN, 1))
+    emr_track.import("t_nan", space = "global", categorical = FALSE, src = df)
+    emr_filter.create("expected", "t_nan")
+    emr_vtrack.create("vt", "t_nan")
+    emr_vtrack.create("vt_table", list(df, FALSE))
+    expect_equal(nrow(filter_points("expected", "t_all")), 2)
+    expect_equal(filter_points("vt", "t_all"), filter_points("expected", "t_all"))
+    expect_equal(filter_points("vt_table", "t_all"), filter_points("expected", "t_all"))
+})
+
+test_that("time.shift together with keepref is refused also on virtual tracks", {
+    load_vtrack_filter_db()
+    emr_vtrack.create("vt", "t_all")
+    expect_error(emr_filter.create("f", "vt", time.shift = 1, keepref = TRUE), "'time.shift' is not allowed when keepref")
+    expect_error(emr_filter.create("f", "vt", time.shift = 1:3), "time.shift")
 })

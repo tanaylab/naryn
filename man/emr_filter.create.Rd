@@ -64,8 +64,13 @@ When 'operator' is not "=", 'vals' must exist, and be of length 1.
 If both 'val' and 'expiration' are not 'NULL' then only values from 'val'
 vector are checked both in time window and expiration window.
 
-When 'src' is a virtual track with a time shift and 'time.shift' of the filter
-is 'NULL', the filter uses the time shift of the virtual track.
+When 'src' is a virtual track and 'val' is 'NULL', the filter selects the points
+at which the virtual track has at least one record: a record of its source that
+passes its 'params', 'filter', 'id.map' and 'keepref' within its time window. The
+function of the virtual track does not matter. With 'val' the filter selects the
+points by the value of the virtual track. In both cases 'time.shift' of the filter
+is added to the one of the virtual track. An explicit iterator is required if 'val' is
+used or if the virtual track has a 'filter' or an 'id.map'.
 
 Note: 'time.shift' can be used only when 'keepref' is 'FALSE'.
 Note:  A zero length vector is interpreted by R as NULL, so \code{val=c()} would create

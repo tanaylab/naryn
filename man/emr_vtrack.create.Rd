@@ -59,8 +59,8 @@ Time + X. Alternatively 'time.shift' can be a vector of two numbers, i.e.
 Both 'time.shift' parameter and 'time.shift' column within 'id.map' may be
 used simultaneously. In this case the time shifts are applied sequentially.
 
-A filter whose source is the virtual track uses the time shift of the virtual
-track when it has no 'time.shift' of its own.
+The time shift of a filter whose source is the virtual track is added to the
+one of the virtual track.
 
 At the next step values from the data source 'src' that fall into the new
 id-time interval and pass the 'filter' are collected. 'src' may be either a

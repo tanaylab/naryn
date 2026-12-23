@@ -23,7 +23,7 @@
 * Fixed the error message of `emr_track.mv` when the file of the track cannot be moved.
 * All the sessions that write to a db should use this version: an older one can still overwrite the changes of others.
 * Fixed `emr_track.percentile` for integer values: it returned `NaN`.
-* A filter on a virtual track that sets no `time.shift` uses the time shift of the virtual track. **Such filters can now select other points than before.** With `keepref = TRUE` they need an explicit `iterator`.
+* A filter without `val` on a virtual track selects the points at which the virtual track has at least one record: `params` and `keepref` of the virtual track are respected, and `time.shift` of the filter is always added to the one of the virtual track (also with `val`), even when they are equal. **Such filters can now select other points than before.**
 * Filters on virtual tracks use `id.map`, and use and keep `keepref`. Fixed combinations of virtual tracks with filters and `time.shift`.
 * `emr_filter.create` refuses `expiration` on a virtual track when it cannot work, instead of failing when the filter is used.
 * Fixed `emr_filter.attr.val` and `emr_filter.attr.src` on logical tracks: a new `val` was ignored, and an alias of a track selected nothing. Fixed `operator` on logical tracks with values.
@@ -66,6 +66,9 @@
 * `emr_filter.create` refuses `val` which is not numeric also on logical tracks.
 * Fixed filters on virtual tracks with a long `filter`.
 * **Tracks which select different records of the same physical track cannot be used together without an iterator**, such as two logical tracks with different values, or a logical track with values and its source, also through virtual tracks. Such calls are now an error. Before, the records of the first track were used and the records of the others were missing.
+* A filter on a virtual track with another `time.shift` no longer needs an explicit `iterator`.
+* Fixed filters on virtual tracks over a data frame, and on virtual tracks whose own `filter` is a data frame in the environment of the caller.
+* Fixed filters with `val` on a virtual track with a `filter`, when the function is `exists` or `size` and `val` includes 0.
 
 # naryn 2.7.5
 

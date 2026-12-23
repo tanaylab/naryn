@@ -38,6 +38,9 @@ Note: since inter-dependency exists between certain attributes, the
 correctness of the attributes as a whole can only be verified when the named
 filter is applied to a track expression.
 
+When 'src' is a virtual track 'time.shift' is added to the time shift of the
+virtual track.
+
 For more information about the valid attribute values please refer to the
 documentation of 'emr_filter.create'.
 }
