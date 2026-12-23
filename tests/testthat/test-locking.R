@@ -1421,3 +1421,74 @@ test_that("a physical and a logical track of the same name are not created at th
     expect_equal(emr_track.ls("^d", db_id = dbs[2]), "dy")
     expect_equal(emr_extract("dy")$dy, 1:3)
 })
+
+test_that("a variable is not set on a track that is moved or removed in the meantime", {
+    skip_on_cran()
+    db <- fresh_db("lock_db_var_set")
+    for (type in c("physical", "logical")) {
+        if (type == "logical") emr_track.logical.create("x", "ta") else import_track("x", 1:3)
+        for (change in list(
+            function() emr_track.mv("x", "y"),
+            function() emr_track.rm("y", force = TRUE)
+        )) {
+            track <- if (emr_track.exists("x")) "x" else "y"
+            emr_track.var.set(track, "v0", 0)
+            set <- function() {
+                emr_track.var.set(track, "v", {
+                    in_other_process(change())
+                    1
+                })
+            }
+            expect_error(set(), "does not exist")
+        }
+    }
+    expect_equal(list.files(c(db, file.path(db, "logical")), "^[.][xy][.]|tmp|file", all.files = TRUE), character())
+
+    # while it waits for the lock
+    list_file <- file.path(db, ".naryn")
+    file.copy(list_file, file.path(db, "list"))
+    import_track("x", 1:3)
+    lock <- lock_file(list_file)
+    job <- parallel::mcparallel(tryCatch(emr_track.var.set("x", "v", 1), error = conditionMessage))
+    Sys.sleep(1)
+    file.rename(file.path(db, "list"), list_file)
+    unlink(file.path(db, "x.nrtrack"))
+    unlock_file(lock)
+    expect_match(toString(suppressWarnings(collect_process(job))), "moved or removed by another session")
+    expect_false(dir.exists(file.path(db, ".x.var")))
+})
+
+test_that("variables that are set and removed by concurrent sessions are all kept", {
+    skip_on_cran()
+    fresh_db("lock_db_var_loops")
+    emr_track.logical.create("l", "ta")
+    for (track in c("ta", "l")) {
+        jobs <- lapply(1:3, function(i) {
+            parallel::mcparallel({
+                missing <- 0
+                for (k in 1:200) {
+                    emr_track.var.set(track, paste0("v", i), k)
+                    missing <- missing + !identical(emr_track.var.get(track, paste0("v", i)), k)
+                    emr_track.var.rm(track, paste0("v", i))
+                }
+                missing
+            })
+        })
+        expect_equal(lapply(jobs, collect_process), list(0, 0, 0))
+        expect_equal(emr_track.var.ls(track), character())
+    }
+})
+
+test_that("emr_track.var.ls does not list the variable that is being written", {
+    db <- fresh_db("lock_db_var_ls")
+    emr_track.var.set("ta", "a", 1)
+    emr_track.var.set("ta", "b", emr_track.var.ls("ta"))
+    expect_equal(emr_track.var.get("ta", "b"), "a")
+    expect_equal(emr_track.var.ls("ta"), c("a", "b"))
+    emr_track.var.set("ta", "b", emr_track.exists("ta"))
+    expect_true(emr_track.var.get("ta", "b"))
+    emr_track.var.rm("ta", "a")
+    expect_error(emr_track.var.rm("ta", "a"), "does not exist")
+    emr_track.var.rm("ta", "b")
+    expect_equal(list.files(db, "^[.]ta", all.files = TRUE), character())
+})

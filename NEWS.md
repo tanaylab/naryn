@@ -51,6 +51,8 @@
 * Overriding a track of a db that the user cannot write to, and removing or renaming a track in another db while such a db is connected, work. They failed with "Failed opening file" after the file of the track was changed.
 * An open session no longer misses a change that another session makes to the lists, the attributes or the tracks within one tick of the clock of the file system, or a new file of a track that is older than the previous one. **It went on with the old records.**
 * Two sessions cannot create a logical track and a track of the same name in another db at the same time.
+* `emr_track.var.set` and `emr_track.var.rm` wait for other sessions that write to the db, and fail if the track is moved or removed in the meantime. **Variables were lost** when two sessions set and removed variables of one track, or when the track was moved at that moment.
+* `emr_track.var.ls` no longer lists the temporary file of a variable that is being written.
 * All the sessions that write to a db should use this version: an older one can still overwrite the changes of others.
 * Fixed the `stddev` function of virtual tracks. **Its results change for any window with more than two values.** They were too large, the more so the larger the mean of the values: 336.5 instead of 19.6 for 10 values around 1000, and 9.45 instead of 9.44 for 10 values around 5.
 * Fixed `emr_track.percentile` for integer values: it returned `NaN`.

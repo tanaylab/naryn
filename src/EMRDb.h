@@ -195,6 +195,9 @@ public:
     // changed together with the track, while the db is locked (see lock_tracks): otherwise the variables of
     // another track of the same name might be moved or removed.
     void remove_vars(const string &dir, const string &track);
+
+    // Moves the file to the variable of R of an existing track. filename NULL: removes the variable.
+    void change_var(const string &track, const string &var, const char *filename);
     void move_vars(const string &src_dir, const string &src_track, const string &tgt_dir, const string &tgt_track);
 
     // The attributes of the dbs must be locked (see lock_tracks)

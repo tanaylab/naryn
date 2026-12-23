@@ -208,6 +208,27 @@ SEXP emr_track_rm(SEXP _track, SEXP _update, SEXP _ltracks, SEXP _envir)
 	return R_NilValue;
 }
 
+// Moves the file to the variable of the track. If _filename is NULL, removes the variable.
+SEXP emr_track_change_var(SEXP _track, SEXP _var, SEXP _filename, SEXP _envir)
+{
+	try {
+		Naryn naryn(_envir);
+
+		if (!Rf_isString(_track) || Rf_length(_track) != 1)
+			verror("Track argument is not a string");
+
+        if (Rf_length(_var) != 1)
+            verror("'var' argument must be the name of a variable");
+
+        g_db->change_var(CHAR(STRING_ELT(_track, 0)), CHAR(Rf_asChar(_var)), Rf_isNull(_filename) ? NULL : CHAR(Rf_asChar(_filename)));
+	} catch (TGLException &e) {
+		rerror("%s", e.msg());
+    } catch (const bad_alloc &e) {
+        rerror("Out of memory");
+    }
+	return R_NilValue;
+}
+
 SEXP emr_track_info(SEXP _track, SEXP _envir) {
 	try {
 		Naryn naryn(_envir);

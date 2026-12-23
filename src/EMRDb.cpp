@@ -1095,6 +1095,39 @@ void EMRDb::remove_vars(const string &dir, const string &track) {
         FileUtils::remove_dir((dir + "/." + track + ext).c_str());
 }
 
+void EMRDb::change_var(const string &track, const string &var, const char *filename) {
+    const bool is_logical = logical_track_exists(track);
+    if (!is_logical && !track_exists(track))
+        verror("Track %s does not exist", track.c_str());
+
+    const string track_dir = is_logical ? logical_tracks_dir() : track_info(track)->db_id;
+    WriterLocks locks(*this, {is_logical ? logical_tracks_filename() : track_list_filename(track_dir)});
+
+    if (is_logical)
+        load_logical_tracks();
+    else
+        load_track_list(track_dir, NULL);
+    if (is_logical ? !logical_track_exists(track) : !track_exists(track) || track_info(track)->db_id != track_dir)
+        verror("Track %s was moved or removed by another session", track.c_str());
+
+    const string dir = track_dir + "/." + track + VARS_EXTS[0];
+    const string var_filename = dir + "/" + var;
+
+    if (filename) {
+        if (mkdir(dir.c_str(), 0777) == -1 && errno != EEXIST)
+            verror("Failed to create directory %s: %s", dir.c_str(), strerror(errno));
+        if (rename(filename, var_filename.c_str()) == -1)
+            verror("Failed to write file %s: %s", var_filename.c_str(), strerror(errno));
+    } else {
+        if (unlink(var_filename.c_str()) == -1) {
+            if (errno == ENOENT)
+                verror("Track variable %s does not exist", var.c_str());
+            verror("Failed to remove file %s: %s", var_filename.c_str(), strerror(errno));
+        }
+        rmdir(dir.c_str()); // fails if there are other variables
+    }
+}
+
 void EMRDb::move_vars(const string &src_dir, const string &src_track, const string &tgt_dir, const string &tgt_track) {
     vector<pair<string, string>> moved;
 

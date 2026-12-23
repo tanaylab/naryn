@@ -149,22 +149,8 @@ emr_track.var.rm <- function(track, var) {
     if (emr_track.readonly(track)) {
         stop(sprintf("Cannot remove vars from track %s: it is read-only.\n", track), call. = FALSE)
     }
-    if (emr_track.logical.exists(track)) {
-        dirname <- .emr_track.logical.var.dir(track)
-    } else {
-        dirname <- .emr_track.var.dir(track)
-    }
 
-    filename <- paste(dirname, var, sep = "/")
-    if (!file.exists(filename)) {
-        stop(sprintf("Track variable %s does not exist", var), call. = FALSE)
-    }
-
-    file.remove(filename)
-
-    if (!length(dir(dirname))) {
-        unlink(dirname, recursive = TRUE)
-    }
+    invisible(.emr_call("emr_track_change_var", track, var, NULL, .emr_env()))
 }
 
 
@@ -209,15 +195,14 @@ emr_track.var.set <- function(track, var, value) {
         dirname <- .emr_track.var.dir(track)
     }
 
-    if (!file.exists(dirname)) {
-        dir.create(dirname, mode = "0777")
-    }
+    # evaluated before the file is opened: it may fail
+    force(value)
 
-    filename <- paste(dirname, var, sep = "/")
-
-    tmpfile <- tempfile(tmpdir = dirname)
+    # next to the directory of the variables, where emr_track.var.ls does not see it
+    tmpfile <- tempfile(paste0(basename(dirname), ".tmp."), tmpdir = dirname(dirname))
+    on.exit(unlink(tmpfile))
     f <- file(tmpfile, "wb")
     serialize(value, f)
     close(f)
-    file.rename(tmpfile, filename)
+    invisible(.emr_call("emr_track_change_var", track, var, tmpfile, .emr_env()))
 }
