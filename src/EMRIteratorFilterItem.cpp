@@ -11,10 +11,12 @@ bool EMRIteratorFilterItem::is_passed_node(const EMRPoint &point)
     if (m_op == OR) {
         EMRTimeStamp::Hour hour = point.timestamp.hour();
 
-        // optimization: call is_passed only if point is greater or equal to child's jumpto
-        if ((((int)point.id > (int)m_child[0]->m_jumpto.id ||
+        // Call is_passed only if point is greater or equal to child's jumpto. This is not only an optimization: a filter
+        // with "not" has already moved its iterator to jumpto, and cannot tell whether an earlier point passes.
+        // The id of a filter that has ended is -1, which is larger than any other id.
+        if (((point.id > m_child[0]->m_jumpto.id ||
              (point.id == m_child[0]->m_jumpto.id && hour >= m_child[0]->m_jumpto.timestamp.hour())) && m_child[0]->is_passed(point)) ||
-            (((int)point.id > (int)m_child[1]->m_jumpto.id ||
+            ((point.id > m_child[1]->m_jumpto.id ||
              (point.id == m_child[1]->m_jumpto.id && hour >= m_child[1]->m_jumpto.timestamp.hour())) && m_child[1]->is_passed(point)))
             return true;
 
@@ -62,7 +64,7 @@ bool EMRIteratorFilterItem::is_passed_leaf(const EMRPoint &point)
     EMRTimeStamp::Hour point_hour = point.timestamp.hour();
 
     if (m_is_not) {
-        if ((int)m_true_upto.id > (int)point.id || (m_true_upto.id == point.id && m_true_upto.timestamp.hour() > point_hour))
+        if (m_true_upto.id > point.id || (m_true_upto.id == point.id && m_true_upto.timestamp.hour() > point_hour))
             return true;
 
         m_is_not = false;

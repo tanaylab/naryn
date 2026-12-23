@@ -63,6 +63,10 @@ inline EMRIteratorFilterItem::EMRIteratorFilterItem()
     m_keepref = false;
     m_itr_started = false;
     m_itr = NULL;
+
+    // nothing is known yet: no point is before these
+    m_jumpto.init(0, EMRTimeStamp(0, 0));
+    m_true_upto = m_jumpto;
 }
 
 inline EMRIteratorFilterItem::~EMRIteratorFilterItem()

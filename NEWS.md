@@ -78,6 +78,7 @@
 * `emr_track.import` and `emr_track.addto` refuse an invalid last line which has no new line at its end. **It was silently ignored before.**
 * Missing values in the breaks of `emr_dist` and `emr_cor` are an error. **Infinite breaks give the right counts**: `emr_dist` with breaks such as `c(-Inf, 0, Inf)` or `c(0, Inf)` put the values in a wrong bin or in none.
 * `emr_summary`, `emr_cor` and the functions `lm.slope` and `lm.intercept` of virtual tracks no longer lose precision when the values are much larger than their standard deviation. `emr_summary("track + 1e9")` returned a standard deviation of `NaN`.
+* Fixed `!filter` as a part of a filter with `|`, such as `f1 | !f2`. **It could select points that pass neither side**, after the last point that the negated filter excludes.
 
 # naryn 2.7.5
 

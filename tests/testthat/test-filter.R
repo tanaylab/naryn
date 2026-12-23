@@ -1903,3 +1903,21 @@ test_that("filter with val and a time shift looks at the virtual track outside o
     expect_equal(n("vt_exists", 0, 1, 11), 1)
     expect_equal(n("vt_exists", 0, 1, 10), 0)
 })
+
+test_that("a negated filter that has ended does not select points", {
+    withr::local_options(emr_multitasking = FALSE) # all the ids are checked by one process
+    load_vtrack_filter_db()
+    ids <- tail(emr_track.ids("track1")$id, 2) # the filter ends with the last id of the db
+    emr_track.import("t_a", space = "global", categorical = TRUE, src = data.frame(id = ids[c(1, 2, 2)], time = c(26, 1, 25), value = 1))
+    emr_track.import("t_b", space = "global", categorical = TRUE, src = data.frame(id = ids[2], time = 22, value = 1))
+    emr_track.import("t_p", space = "global", categorical = TRUE, src = data.frame(id = ids, time = c(14, 12), value = 1))
+    emr_filter.create("fa", "t_a", time.shift = c(-13, 12))
+    emr_filter.create("fb", "t_b", time.shift = c(13, 15))
+
+    # both points pass fa and none passes fb
+    for (filter in c("fb | !fa", "!fa | fb", "!(fa & !fb)", "fb | !(!(!fa))")) {
+        expect_equal(NROW(emr_extract("t_p", stime = 6, etime = 15, filter = filter)), 0, info = filter)
+        expect_equal(NROW(emr_screen("t_p == 1", iterator = "t_p", stime = 6, etime = 15, filter = filter)), 0, info = filter)
+    }
+    expect_equal(emr_extract("t_p", stime = 6, etime = 15, filter = "!(fb | !fa)")$id, ids)
+})
