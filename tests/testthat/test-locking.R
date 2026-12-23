@@ -1003,3 +1003,22 @@ test_that("a logical track is created in a db of an older version that has no di
     expect_equal(emr_track.logical.ls(), "l")
     expect_equal(format(file.info(file.path(db, "logical"))$mode), "770")
 })
+
+test_that("a name that is in use is not given to another track", {
+    dbs <- fresh_db_pair("lock_db_names")
+    emr_track.logical.create("l", "ta")
+    expect_error(import_track("l"), "already exists as a logical track")
+    expect_error(import_track("l", override = TRUE), "already exists as a logical track")
+    expect_error(emr_track.create("l", "global", FALSE, "ta", override = TRUE), "already exists as a logical track")
+    expect_error(import_track("l", space = dbs[2]), "already exists as a logical track")
+    expect_equal(emr_track.logical.info("l")$source, "ta")
+
+    # "tb" of the first db is hidden by the one of the second
+    file <- file.path(dbs[1], "tb.nrtrack")
+    content <- readBin(file, "raw", 1000)
+    import_track("t", 1:5)
+    expect_error(emr_track.mv("t", "tb"), "Track tb already exists in db")
+    expect_error(emr_track.mv("tb", "tb", space = dbs[1]), "Track tb already exists in db")
+    expect_equal(readBin(file, "raw", 1000), content)
+    expect_equal(emr_extract("t")$t, 1:5)
+})

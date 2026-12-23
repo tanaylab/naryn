@@ -283,8 +283,11 @@ void EMRDb::load_logical_tracks_from_disk() {
 
 void EMRDb::create_logical_tracks(const vector<pair<string, EMRLogicalTrack>> &tracks) {
     // Held from the checks until the list is written: otherwise another session might create a track of
-    // the same name, or remove the source.
-    unique_ptr<WriterLocks> locks = lock_tracks({m_rootdirs[0]}, false);
+    // the same name, or remove the source. The list of tracks may be long and is not read again: whether
+    // a track of the global db is there now is checked by its file.
+    WriterLocks locks(*this, {track_list_filename(m_rootdirs[0]), logical_tracks_filename()});
+    load_logical_tracks(true);
+
     vector<string> created;
     exception_ptr error;
 
@@ -303,7 +306,7 @@ void EMRDb::create_logical_tracks(const vector<pair<string, EMRLogicalTrack>> &t
                 verror("Source track is not categorical and values were passed");
 
             check_track_name(name);
-            if (logical_track_exists(name) || track_exists(name))
+            if (logical_track_exists(name) || track_exists(name) || !access(track_filename(m_rootdirs[0], name).c_str(), F_OK))
                 verror("Track %s already exists", name.c_str());
 
             ltrack.serialize(logical_track_filename(name).c_str());
