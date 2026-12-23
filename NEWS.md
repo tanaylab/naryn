@@ -41,6 +41,7 @@
 * Fixed `emr_char2time`. **Its results change** in two cases: the hours of all the times were lost if one of the strings had no hour, as the strings of midnight that `emr_time2char(show_hour = TRUE)` returns, and an hour that is skipped by daylight saving time in the time zone of the session came back an hour late. The results no longer depend on the time zone of the session.
 * `emr_monthly_iterator` and `emr_yearly_iterator` do not return a time after `etime`. **Before, the hour of `etime` was ignored, so the last point could be later on the same day.**
 * `emr_annotate` returns all the matching pairs of rows, as its help page says. **Its results change when references of -1 meet other references at the same id and time, or when rows are repeated:** rows of `NA` were added after matching ones, and matching rows were missed.
+* Fixed the error messages about an expression that does not produce a logical or a numeric result, which were swapped.
 
 # naryn 2.7.5
 

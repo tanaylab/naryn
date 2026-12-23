@@ -450,11 +450,11 @@ void NRTrackExprScanner::kid_main_loop(vector<unsigned> &ids_subset)
                             m_track_exprs[iexpr].c_str(), Rf_length(m_eval_bufs[iexpr]), m_eval_buf_limit);
                 if (Rf_isReal(m_eval_bufs[iexpr])) {
                     if (m_valtype != REAL_T)
-                        verror("Expression \"%s\" does not produce a numeric result.", m_track_exprs[iexpr].c_str());
+                        verror("Expression \"%s\" does not produce a logical result.", m_track_exprs[iexpr].c_str());
                     m_eval_doubles[iexpr] = REAL(m_eval_bufs[iexpr]);
                 } else if (Rf_isLogical(m_eval_bufs[iexpr])) {
                     if (m_valtype != LOGICAL_T)
-                        verror("Expression \"%s\" does not produce a logical result.", m_track_exprs[iexpr].c_str());
+                        verror("Expression \"%s\" does not produce a numeric result.", m_track_exprs[iexpr].c_str());
                     m_eval_ints[iexpr] = LOGICAL(m_eval_bufs[iexpr]);
                 } else
                     verror("Evaluation of expression \"%s\" produces a vector of unsupported type %s",

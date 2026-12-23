@@ -224,3 +224,11 @@ test_that("emr_annotate without a reference column adds no rows of NA", {
     res <- emr_annotate(data.frame(id = 3, time = 5), data.frame(id = 3, time = 5, ref = 0:1, v = 7:8))
     expect_equal(res, data.frame(id = 3, time = 5, v = 7:8))
 })
+
+test_that("an expression of a wrong type is reported by the type that was expected", {
+    for (multitasking in c(TRUE, FALSE)) {
+        withr::local_options(emr_multitasking = multitasking)
+        expect_error(emr_screen("track1 + 1"), "does not produce a logical result")
+        expect_error(emr_extract("track1 > 1"), "does not produce a numeric result")
+    }
+})
