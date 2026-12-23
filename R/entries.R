@@ -30,9 +30,14 @@ emr_entries.reload <- function(db_dir = NULL) {
             return()
         }
 
-        entries <- yaml::read_yaml(file.path(db_dir, "entries.yaml"))
+        # not read_yaml, which drops the end of the last line: it may belong to the last entry
+        lines <- readLines(entries_file, warn = FALSE, encoding = "UTF-8")
+        entries <- yaml::yaml.load(c(lines, ""), error.label = entries_file)
         .naryn$entries[[db_dir]] <- entries
         .naryn$entries_timestamp[[db_dir]] <- entries_timestamp
+    } else {
+        .naryn$entries[[db_dir]] <- NULL
+        .naryn$entries_timestamp[[db_dir]] <- NULL
     }
 }
 
@@ -122,7 +127,8 @@ update_entries_file <- function(db_dir, entries_file) {
     # written to a temporary file and renamed into place, so that a reader never finds it half-written
     tmpfile <- tempfile("entries.yaml.tmp.", tmpdir = dirname(entries_file))
     on.exit(unlink(tmpfile))
-    yaml::write_yaml(entries, tmpfile)
+    # 17 digits are enough for any number to be read back as it was
+    yaml::write_yaml(entries, tmpfile, precision = 17)
     .Call("emr_replace_file", tmpfile, entries_file)
 
     update_entries_timestamp(db_dir)

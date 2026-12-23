@@ -195,3 +195,38 @@ test_that("emr_entries.ls() works with multiple databases", {
 
     expect_equal(emr_entries.ls(emr_db.ls()), res)
 })
+
+test_that("numbers are not changed when other entries are set", {
+    emr_db.init_examples()
+    values <- list(
+        123456789.123, 0.1, 1 / 3, 1e-300, 2^53, 2^53 + 2, .Machine$double.xmax, -pi * 1e10, 5,
+        60427L, NA_real_, NA_integer_, Inf, NaN, c(0.1, 1 / 3, NA)
+    )
+    names(values) <- paste0("v", seq_along(values))
+    purrr::iwalk(values, ~ emr_entries.set(.y, .x))
+    emr_entries.set("other", 1)
+    expect_identical(emr_entries.get_all()[names(values)], values)
+})
+
+test_that("strings are not changed when other entries are set", {
+    values <- c(
+        "line\n", "\n", "a\n\n", "a\nb", "a\nb\n", " lead", "trail ", "\ttab", "yes", "n", "1e3", "1", "~", "null",
+        "", "NA", "- a", "a: b", "#a", "'q'", "a\\"
+    )
+    for (value in values) {
+        emr_db.init_examples()
+        emr_entries.set("z", value)
+        emr_entries.set("w", 1)
+        expect_identical(emr_entries.get("z"), value)
+    }
+})
+
+test_that("entries are gone when their file is removed", {
+    emr_db.init_examples()
+    expect_true("entry1" %in% emr_entries.ls())
+    unlink(file.path(emr_db.ls()[1], "entries.yaml"))
+    expect_equal(emr_entries.ls(), character(0))
+    expect_null(emr_entries.get("entry1"))
+    emr_entries.set("new", 1L)
+    expect_equal(emr_entries.get_all(), list(new = 1L))
+})

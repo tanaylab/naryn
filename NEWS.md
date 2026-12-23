@@ -42,6 +42,9 @@
 * `emr_monthly_iterator` and `emr_yearly_iterator` do not return a time after `etime`. **Before, the hour of `etime` was ignored, so the last point could be later on the same day.**
 * `emr_annotate` returns all the matching pairs of rows, as its help page says. **Its results change when references of -1 meet other references at the same id and time, or when rows are repeated:** rows of `NA` were added after matching ones, and matching rows were missed.
 * Fixed the error messages about an expression that does not produce a logical or a numeric result, which were swapped.
+* Setting or removing an entry no longer rounds the numbers of the other entries to 7 digits. Numbers are written to `entries.yaml` with 17 digits, e.g. 0.1 as 0.10000000000000001, and are read back as they were.
+* The last entry of `entries.yaml` keeps the new line at its end. It was lost when the entries were read.
+* Entries are no longer listed, nor written back by the next change, after `entries.yaml` was removed.
 
 # naryn 2.7.5
 
