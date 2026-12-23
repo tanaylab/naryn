@@ -1657,7 +1657,6 @@ test_that("expiration is accepted when a logical track has none of the values", 
     emr_filter.attr.val("f", 6)
     emr_filter.create("expected", "t_all", val = 6, expiration = 5)
     expect_equal(filter_points("f", "t_all"), filter_points("expected", "t_all"))
-
 })
 
 test_that("a record without a reference passes a filter with keepref at every reference", {
