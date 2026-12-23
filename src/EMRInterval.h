@@ -3,6 +3,8 @@
 
 #include <string>
 
+#include "EMRTimeStamp.h"
+
 using namespace std;
 
 class EMRInterval {
@@ -13,6 +15,9 @@ public:
 	void init(unsigned _id, int _stime, int _etime, unsigned char _refcount);
 
 	string tostr() const;
+
+	// a reference of -1, of the record or of the interval, matches every reference
+	bool matches_ref(EMRTimeStamp::Refcount ref) const { return ref == refcount || ref == EMRTimeStamp::NA_REFCOUNT || refcount == EMRTimeStamp::NA_REFCOUNT; }
 
 	unsigned int  id;     // patient id
 	int           stime;  // start time in hours

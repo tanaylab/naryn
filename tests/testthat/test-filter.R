@@ -2013,3 +2013,25 @@ test_that("a record without a reference passes a filter with keepref at every re
     expect_setequal(passed("f_ref"), c(paste(1, c(0:3, -1)), paste(2, c(0:3, -1)), "3 1", "3 3", "3 -1"))
     expect_setequal(passed("!f_ref"), c("3 0", "3 2"))
 })
+
+test_that("with keepref, reference -1 matches every reference", {
+    all_ids <- sort(emr_track.ids("patients.dob")$id)
+    # neighbouring ids make a dense track, distant ones a sparse track
+    for (ids in list(all_ids[1:2], range(all_ids))) {
+        emr_track.import("ref_a", space = "global", categorical = FALSE, override = TRUE, src = data.frame(id = rep(ids, each = 3), time = 5, ref = 0:2, value = 1:6))
+        emr_track.import("ref_b", space = "global", categorical = FALSE, override = TRUE, src = data.frame(id = ids, time = 5, ref = c(-1, 1), value = c(10, 20)))
+        r <- emr_extract("ref_b", iterator = "ref_a", keepref = TRUE, names = "v")
+        expect_equal(r$v, c(10, 10, 10, NaN, 20, NaN))
+        # the same rule as in filters
+        expect_equal(emr_screen("!is.na(ref_b)", iterator = "ref_a", keepref = TRUE), emr_extract("ref_a", iterator = "ref_a", keepref = TRUE, filter = emr_filter.create(NULL, "ref_b", keepref = TRUE))[, 1:3], ignore_attr = TRUE)
+        emr_vtrack.create("v_ref", "ref_b", func = "latest.time", keepref = TRUE)
+        expect_equal(emr_extract("v_ref", iterator = "ref_a", keepref = TRUE, names = "v")$v, ifelse(is.na(r$v), NaN, 5))
+        emr_track.import("ref_c", space = "global", categorical = TRUE, override = TRUE, src = data.frame(id = ids, time = 5, ref = c(-1, 1), value = c(10, 20)))
+        expect_equal(emr_extract("ref_c", iterator = "ref_a", keepref = TRUE, names = "v")$v, r$v)
+        emr_vtrack.create("v_ref", "ref_c", func = "exists", params = c(10, 20), keepref = TRUE)
+        expect_equal(emr_extract("v_ref", iterator = "ref_a", keepref = TRUE, names = "v")$v, c(1, 1, 1, 0, 1, 0))
+    }
+    # records with and without a reference in one track
+    emr_track.import("ref_m", space = "global", categorical = FALSE, override = TRUE, src = data.frame(id = all_ids[1], time = 5, ref = c(-1, 0, 1), value = c(1, 3, 5)))
+    expect_equal(emr_extract("ref_m", keepref = TRUE, names = "v")[, c("ref", "v")], data.frame(ref = c(0, 1, -1), v = c(2, 3, 3)), ignore_attr = TRUE)
+})
