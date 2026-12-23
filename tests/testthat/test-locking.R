@@ -1038,3 +1038,12 @@ test_that("a refused connection inside a query leaves the session connected as i
     expect_null(emr_db.ls())
     expect_error(emr_extract("ta"), "not set")
 })
+
+test_that("moving a track without attributes writes a valid file of attributes", {
+    db <- fresh_db("lock_db_mv_no_attrs")
+    emr_track.logical.create("l", "ta")
+    expect_no_warning(emr_track.mv("l", "m"))
+    expect_no_warning(emr_track.mv("ta", "tc"))
+    expect_equal(emr_track.logical.info("m")$source, "tc")
+    expect_equal(file.size(file.path(db, ".attrs")), 0)
+})

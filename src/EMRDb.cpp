@@ -2081,6 +2081,8 @@ void EMRDb::update_tracks_attrs_file(string db_id) {
         }
 
         for (auto const &track2attr : m_track2attrs[db_id]) {
+            if (track2attr.second.empty()) // not valid in the file
+                continue;
 
             bf.write(track2attr.first.c_str(), track2attr.first.size() + 1); // track name
             
