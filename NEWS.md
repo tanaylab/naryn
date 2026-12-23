@@ -30,6 +30,12 @@
 * `emr_db.connect` and `emr_db.unload` in an expression of a query are an error. They crashed the session.
 * `naryn` requires R 3.5.0 or later.
 * Waiting for another session that writes to the db can be interrupted.
+* Only one of several sessions that create a logical track of the same name succeeds. **The track of the first one was overwritten by the others.**
+* `emr_track.import` and `emr_track.create` refuse the name of a logical track. Only in a db other than the global one a track may hide a logical track, with `override = TRUE`.
+* `emr_track.mv` of a logical track that fails leaves the track as it was. **The logical track was deleted**, for example if the new name was not valid.
+* `emr_track.mv` refuses to move a track that is the source of logical tracks out of the global db. **The logical tracks were deleted.** It also refuses to overwrite a track that is hidden by the track of another db.
+* `emr_track.rm` removes the logical tracks that depend on the track together with it, and fails if another session has created one in the meantime.
+* Using a logical track whose source does not exist is an error. It crashed the session.
 * All the sessions that write to a db should use this version: an older one can still overwrite the changes of others.
 * Fixed `emr_track.percentile` for integer values: it returned `NaN`.
 * A filter without `val` on a virtual track selects the points at which the virtual track has at least one record: `params` and `keepref` of the virtual track are respected, and `time.shift` of the filter is always added to the one of the virtual track (also with `val`), even when they are equal. **Such filters can now select other points than before.**

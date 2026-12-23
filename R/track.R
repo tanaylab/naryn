@@ -684,24 +684,18 @@ emr_track.mv <- function(src, tgt, space = NULL) {
     }
 
     if (emr_track.logical.exists(src)) {
-        recreate_logical_track(src, tgt, emr_track.logical.info(src)$source)
+        .emr_call("emr_track_mv", src, tgt, NULL, .emr_env())
         dirname1 <- .emr_track.logical.var.dir(src)
         dirname2 <- .emr_track.logical.pyvar.dir(src)
         tgt_dirname1 <- .emr_track.logical.var.dir(tgt)
         tgt_dirname2 <- .emr_track.logical.pyvar.dir(tgt)
     } else {
-        # when moving a physical track we need
-        # to move all the ltracks which depend
-        # on it
-        dependent_ltracks <- get_dependent_ltracks(src)
         dirname1 <- .emr_track.var.dir(src)
         dirname2 <- .emr_track.pyvar.dir(src)
 
+        # the logical tracks that depend on the track follow it
         .emr_call("emr_track_mv", src, tgt, space, .emr_env())
 
-        for (ltrack in dependent_ltracks) {
-            recreate_logical_track(ltrack, ltrack, tgt)
-        }
         tgt_dirname1 <- .emr_track.var.dir(tgt)
         tgt_dirname2 <- .emr_track.pyvar.dir(tgt)
     }
@@ -919,11 +913,8 @@ remove_track <- function(track, force = TRUE, update = TRUE) {
         dirname1 <- .emr_track.var.dir(track)
         dirname2 <- .emr_track.pyvar.dir(track)
 
-        for (ltrack in dependent_ltracks) {
-            emr_track.logical.rm(ltrack, force = TRUE)
-        }
-
-        .emr_call("emr_track_rm", track, update, new.env(parent = parent.frame()))
+        .emr_call("emr_track_rm", track, update, dependent_ltracks, new.env(parent = parent.frame()))
+        remove_logical_track_vars(dependent_ltracks)
 
         if (file.exists(dirname1)) {
             unlink(dirname1, recursive = TRUE)

@@ -91,6 +91,15 @@ const EMRLogicalTrack *EMRDb::logical_track(const string &track) {
     return (&itrack->second);
 }
 
+EMRTrack *EMRDb::logical_track_source(const string &ltrack) {
+    const string &source = m_logical_tracks.at(ltrack).source;
+    EMRTrack *res = track(source);
+
+    if (!res)
+        verror("Source track %s of logical track %s does not exist", source.c_str(), ltrack.c_str());
+    return res;
+}
+
 const EMRDb::TrackInfo *EMRDb::track_info(const string &track) {
     Name2Track::iterator itrack = m_tracks.find(track);
     return itrack == m_tracks.end() ? NULL : &itrack->second;
@@ -272,40 +281,82 @@ void EMRDb::load_logical_tracks_from_disk() {
     release_writer_lock(lock_fd);
 }
 
-void EMRDb::add_logical_track(const char *track_name, const char *source_name,
-                              const vector<int> &values, const bool& create_file, const bool& update) {
-    EMRLogicalTrack ltrack(source_name, values);    
+void EMRDb::create_logical_tracks(const vector<pair<string, EMRLogicalTrack>> &tracks) {
+    // Held from the checks until the list is written: otherwise another session might create a track of
+    // the same name, or remove the source.
+    unique_ptr<WriterLocks> locks = lock_tracks({m_rootdirs[0]}, false);
+    vector<string> created;
+    exception_ptr error;
 
-    if (create_file){
-        string filename = logical_track_filename(string(track_name));
-        if (!ltrack.serialize(filename.c_str())) {
-            verror("failed to write logical track %s", track_name);
+    for (const auto &name_ltrack : tracks) {
+        const string &name = name_ltrack.first;
+        EMRLogicalTrack ltrack = name_ltrack.second;
+
+        try {
+            if (!track_info(ltrack.source))
+                verror("Source track %s not found", ltrack.source.c_str());
+            if (access(track_filename(m_rootdirs[0], ltrack.source).c_str(), F_OK))
+                verror("Source track %s is not in the global db", ltrack.source.c_str());
+            if (ltrack.has_values() && !track(ltrack.source)->is_categorical())
+                verror("Source track is not categorical and values were passed");
+
+            check_track_name(name);
+            if (logical_track_exists(name) || track_exists(name))
+                verror("Track %s already exists", name.c_str());
+
+            ltrack.serialize(logical_track_filename(name).c_str());
+        } catch (...) {
+            error = current_exception();
+            break;
         }
+        m_logical_tracks.emplace(name, ltrack);
+        created.push_back(name);
     }
 
-    if (update) {
-        update_logical_tracks_file({track_name});
-    } else {
-        m_logical_tracks.emplace(track_name, ltrack);
+    // also after an error: the tracks that were created before it stay
+    try {
+        if (!created.empty())
+            write_logical_tracks_file();
+    } catch (...) {
+        for (const auto &name : created) {
+            unlink(logical_track_filename(name).c_str());
+            m_logical_tracks.erase(name);
+        }
+        throw;
     }
+
+    if (error)
+        rethrow_exception(error);
 }
 
-void EMRDb::add_logical_track(const char *track_name, const char *source_name,
-                              const bool& create_file, const bool& update) {
-    EMRLogicalTrack ltrack(source_name);    
+void EMRDb::move_logical_track(const string &src, const string &tgt) {
+    const string db_id = m_rootdirs[0];
+    unique_ptr<WriterLocks> locks = lock_tracks({db_id}, true);
 
-    if (create_file){
-        string filename = logical_track_filename(string(track_name));
-        if (!ltrack.serialize(filename.c_str())) {
-            verror("failed to write logical track %s", track_name);
-        }
-    }
+    if (!logical_track_exists(src))
+        verror("Track %s does not exist", src.c_str());
 
-    if (update) {
-        update_logical_tracks_file({track_name});
-    } else {
-        m_logical_tracks.emplace(track_name, ltrack);
+    const TrackAttrs attrs = m_track2attrs[db_id][src];
+
+    // the track is removed only when there is a complete one of the new name
+    create_logical_tracks({{tgt, *logical_track(src)}});
+    try {
+        save_track_attrs(db_id, tgt, logical_track_attrs_filename(tgt), attrs);
+        update_tracks_attrs_file(db_id);
+    } catch (...) {
+        remove_logical_track(tgt.c_str(), true);
+        throw;
     }
+    remove_logical_track(src.c_str(), true);
+}
+
+void EMRDb::set_logical_tracks_source(const vector<string> &tracks, const string &source) {
+    for (const auto &track : tracks) {
+        EMRLogicalTrack ltrack = *logical_track(track);
+        ltrack.source = source;
+        ltrack.serialize(logical_track_filename(track).c_str());
+    }
+    update_logical_tracks_file(tracks);
 }
 
 void EMRDb::remove_logical_track(const char *track_name, const bool &update) {
@@ -823,7 +874,9 @@ void EMRDb::add_db(vector<string> &dbs, const string &db_id) {
 // all the sessions. The lock of entries.yaml is never held together with another one.
 //
 // The lock of a track list protects the track files of the db as well: they are created, replaced,
-// moved and removed under it.
+// moved and removed under it. In the global db the list of logical tracks is locked together with it: a
+// logical track is created while its source and its name are checked, and a source does not disappear
+// from under it.
 //
 // Reentrancy matters here, and not for style reasons: fcntl locks are per (process, file), not
 // per fd, and closing ANY fd on a locked file drops every lock the process holds on it. So a
@@ -920,6 +973,8 @@ unique_ptr<EMRDb::WriterLocks> EMRDb::lock_tracks(const set<string> &db_ids, boo
     }
     for (const auto &db_id : db_ids)
         filenames.push_back(track_list_filename(db_id));
+    if (db_ids.count(m_rootdirs[0]))
+        filenames.push_back(logical_tracks_filename());
 
     unique_ptr<WriterLocks> locks(new WriterLocks(*this, filenames));
 
@@ -955,6 +1010,10 @@ bool EMRDb::check_track_write(const string &track, const string &db_id, bool ove
         if (get_db_idx(info->db_id) > get_db_idx(db_id))
             verror("Can not write track to %s the same track already exists in %s. This kind of write has no effect.", db_id.c_str(), info->db_id.c_str());
     }
+
+    // A track of another db may hide a logical track, as it may hide other tracks of the global db
+    if (!info && logical_track_exists(track) && (!override || db_id == m_rootdirs[0]))
+        verror("Track %s already exists as a logical track", track.c_str());
 
     if (info && track == DOB_TRACKNAME && get_db_idx(db_id) != 0)
         verror("Can not override %s track", DOB_TRACKNAME);

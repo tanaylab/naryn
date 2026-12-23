@@ -125,7 +125,7 @@ SEXP emr_db_subset(SEXP _src, SEXP _fraction, SEXP _complementary,
                     verror("Track %s does not exist", src.c_str());
 
                 if (logical_track) {
-                    track = g_db->track(logical_track->source.c_str());
+                    track = g_db->logical_track_source(src);
                 }
 
                 if (logical_track && logical_track->has_values()) {

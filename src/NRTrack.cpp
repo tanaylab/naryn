@@ -40,6 +40,12 @@ SEXP emr_track_mv(SEXP _srctrack, SEXP _tgttrack, SEXP _db_id, SEXP _envir)
 
 		const char *src_trackname = CHAR(STRING_ELT(_srctrack, 0));
 		const char *tgt_trackname = CHAR(STRING_ELT(_tgttrack, 0));
+
+        if (g_db->logical_track_exists(src_trackname)) {
+            g_db->move_logical_track(src_trackname, tgt_trackname);
+            rreturn(R_NilValue);
+        }
+
         const EMRDb::TrackInfo *src_track_info = g_db->track_info(src_trackname);
         string src_db_id;
         string db_id;
@@ -87,7 +93,22 @@ SEXP emr_track_mv(SEXP _srctrack, SEXP _tgttrack, SEXP _db_id, SEXP _envir)
             verror("Cannot move track '%s' into itself.", src_trackname);
         }
 
+        // The logical tracks that depend on it follow it, unless they still have a source of this name
+        vector<string> ltracks;
+        if (src_db_id == g_db->grootdir() || strcmp(src_trackname, tgt_trackname))
+            ltracks = g_db->dependent_logical_tracks(src_trackname);
+        if (!ltracks.empty() && db_id != g_db->grootdir())
+            verror("Cannot move track %s to %s: it is the source of logical tracks (%s), and their source must be in the global db",
+                   src_trackname, db_id.c_str(), ltracks.front().c_str());
+
         string tgt_fname = db_id + string("/") + tgt_trackname + EMRDb::TRACK_FILE_EXT;
+        struct stat fs;
+        if (g_db->logical_track_exists(tgt_trackname))
+            verror("Track %s already exists", tgt_trackname);
+        // it might be hidden by the track of another db
+        if (!stat(tgt_fname.c_str(), &fs) && S_ISREG(fs.st_mode))
+            verror("Track %s already exists in db %s", tgt_trackname, db_id.c_str());
+
         vdebug("Moving track file %s to %s\n", src_track_info->filename.c_str(), tgt_fname.c_str());
         FileUtils::move_file(src_track_info->filename.c_str(), tgt_fname.c_str());
 
@@ -97,6 +118,8 @@ SEXP emr_track_mv(SEXP _srctrack, SEXP _tgttrack, SEXP _db_id, SEXP _envir)
 
         g_db->unload_track(src_trackname, true);
         g_db->load_track(tgt_trackname, db_id);
+        if (!ltracks.empty())
+            g_db->set_logical_tracks_source(ltracks, tgt_trackname);
         g_db->move_track_attrs(src_db_id, src_trackname, db_id, tgt_trackname);
         
 	} catch (TGLException &e) {
@@ -107,7 +130,8 @@ SEXP emr_track_mv(SEXP _srctrack, SEXP _tgttrack, SEXP _db_id, SEXP _envir)
 	rreturn(R_NilValue);
 }
 
-SEXP emr_track_rm(SEXP _track, SEXP _update, SEXP _envir)
+// _ltracks: the logical tracks that depend on the track. They are removed with it.
+SEXP emr_track_rm(SEXP _track, SEXP _update, SEXP _ltracks, SEXP _envir)
 {
 	try {
 		Naryn naryn(_envir, Rf_asLogical(_update));
@@ -121,6 +145,13 @@ SEXP emr_track_rm(SEXP _track, SEXP _update, SEXP _envir)
             verror("update argument must be a logical value");
         }
 
+        if (!Rf_isString(_ltracks))
+            verror("'ltracks' argument must be a character vector");
+
+        set<string> ltracks;
+        for (int i = 0; i < Rf_length(_ltracks); ++i)
+            ltracks.insert(CHAR(STRING_ELT(_ltracks, i)));
+
 		const char *trackname = CHAR(STRING_ELT(_track, 0));
         vdebug("Removing track %s\n", trackname);
         const EMRDb::TrackInfo *track_info = g_db->track_info(trackname);
@@ -130,11 +161,23 @@ SEXP emr_track_rm(SEXP _track, SEXP _update, SEXP _envir)
         }
 
         string db_id = track_info->db_id;
-        auto locks = g_db->lock_tracks({db_id}, true);
+        set<string> db_ids{db_id};
+        if (!ltracks.empty())
+            db_ids.insert(g_db->grootdir());
+        auto locks = g_db->lock_tracks(db_ids, true);
 
         track_info = g_db->track_info(trackname);
         if (!track_info || track_info->db_id != db_id)
             verror("Track %s does not exist", trackname);
+
+        vector<string> dependent_ltracks;
+        if (db_ids.count(g_db->grootdir()))
+            dependent_ltracks = g_db->dependent_logical_tracks(trackname);
+        for (const auto &ltrack : dependent_ltracks) {
+            if (!ltracks.count(ltrack))
+                verror("Track %s was not removed: another session has just created logical track %s, which depends on it",
+                       trackname, ltrack.c_str());
+        }
 
         vdebug("Removing track file %s\n", track_info->filename.c_str());
         if (unlink(track_info->filename.c_str())){
@@ -142,6 +185,8 @@ SEXP emr_track_rm(SEXP _track, SEXP _update, SEXP _envir)
         }
 
         g_db->unload_track(trackname, true, !Rf_asLogical(_update));
+        for (const auto &ltrack : dependent_ltracks)
+            g_db->remove_logical_track(ltrack.c_str(), true);
         g_db->remove_track_attrs(db_id, trackname);
 
         } catch (TGLException &e) {
@@ -248,7 +293,7 @@ SEXP emr_track_ids(SEXP _track, SEXP _envir)
             verror("Track %s does not exist", trackname);
 
         if (logical_track){
-            track = g_db->track(logical_track->source.c_str());
+            track = g_db->logical_track_source(trackname);
             if (logical_track->has_values()){
                 unordered_set<double> vals(logical_track->values.begin(),
                                            logical_track->values.end());

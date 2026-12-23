@@ -54,6 +54,8 @@ public:
         return (m_tracks.find(track) != m_tracks.end());
     }
     const EMRLogicalTrack *logical_track(const string &track);
+    // The source of an existing logical track. Raises an error if there is no such track.
+    EMRTrack *logical_track_source(const string &ltrack);
     const bool logical_track_exists(const string &track) {
         return (m_logical_tracks.find(track) != m_logical_tracks.end());
     }
@@ -118,9 +120,14 @@ public:
     // If soft is set to true, unload track does not update .naryn file, used mainly for overriding mechanism
     void unload_track(const char *track_name, const bool& overridden=true, const bool& soft=false);
 
-    // Add a logical track to the database
-    void add_logical_track(const char *track_name, const char *source_name, const vector<int> &values, const bool& create_file, const bool& update);
-    void add_logical_track(const char *track_name, const char *source_name, const bool& create_file, const bool& update);
+    // Creates logical tracks. If one of them fails, the ones that precede it stay.
+    void create_logical_tracks(const vector<pair<string, EMRLogicalTrack>> &tracks);
+
+    // Renames a logical track, with its attributes
+    void move_logical_track(const string &src, const string &tgt);
+
+    // Replaces the source of logical tracks. The global db must be locked (see lock_tracks).
+    void set_logical_tracks_source(const vector<string> &tracks, const string &source);
 
     void remove_logical_track(const char *track_name, const bool& update);
 
@@ -158,8 +165,8 @@ public:
         void release();
     };
 
-    // Keeps other sessions from creating, replacing, moving or removing tracks of the dbs and, if
-    // with_attrs, from changing their attributes. Reads the current state of what is locked.
+    // Keeps other sessions from creating, replacing, moving or removing tracks of the dbs (in the global
+    // db also logical tracks) and, if with_attrs, from changing their attributes. Reads the current state of what is locked.
     unique_ptr<WriterLocks> lock_tracks(const set<string> &db_ids, bool with_attrs);
 
     // Raises an error if the track may not be written to db_id. Returns true if it is going to

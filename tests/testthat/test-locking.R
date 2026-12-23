@@ -544,6 +544,43 @@ import_track <- function(track, value = 1, categorical = TRUE, space = "global",
     emr_track.import(track, space = space, categorical = categorical, src = df, ...)
 }
 
+test_that("only one of the concurrent sessions creates a logical track", {
+    skip_on_cran()
+    db <- fresh_db("lock_db_logical_once")
+    import_track("src", 1:2)
+    lock <- lock_file(file.path(db, ".logical_tracks"))
+    jobs <- lapply(1:4, function(i) {
+        tracks <- if (i <= 2) "l" else c("m", "n")
+        parallel::mcparallel(tryCatch(
+            {
+                values <- rep(list(1 + i %% 2), length(tracks))
+                emr_track.logical.create(tracks, rep("src", length(tracks)), values)
+                1 + i %% 2
+            },
+            error = conditionMessage
+        ))
+    })
+    Sys.sleep(2) # they are waiting for the lock
+    unlock_file(lock)
+    res <- lapply(jobs, collect_process)
+
+    emr_db.unload()
+    emr_db.connect(db)
+    for (pair in list(list(res[1:2], "l"), list(res[3:4], c("m", "n")))) {
+        created <- purrr::map_lgl(pair[[1]], is.numeric)
+        expect_equal(sum(created), 1)
+        expect_match(pair[[1]][[which(!created)]], "already exists")
+        for (track in pair[[2]]) expect_equal(emr_track.logical.info(track)$values, pair[[1]][[which(created)]])
+    }
+})
+
+test_that("a logical track that cannot be listed leaves no file", {
+    db <- fresh_db("lock_db_logical_no_file")
+    fail_commits(file.path(db, ".logical_tracks"))
+    expect_error(emr_track.logical.create("l1", "ta"), "Failed to commit")
+    expect_equal(list.files(file.path(db, "logical")), character())
+})
+
 test_that("a session keeps working after a warning is turned into an error", {
     db <- fresh_db("lock_db_warning_error")
     import_track("patients.dob", rep(1, 9), categorical = FALSE)
@@ -683,6 +720,100 @@ test_that("the db cannot be replaced by an expression of a query", {
         emr_db.connect(db)
         grepl("while a query is running", res) && nrow(emr_extract("ta")) == 1
     }))
+})
+
+test_that("a logical track without its source is an error", {
+    db <- fresh_db("lock_db_no_source")
+    import_track("src", 1:2)
+    emr_track.logical.create(c("l", "m"), c("src", "src"), list(1, NULL))
+    unlink(file.path(db, "src.nrtrack"))
+    emr_db.reload()
+    expect_setequal(emr_track.logical.ls(), c("l", "m"))
+    for (track in c("l", "m")) {
+        calls <- list(
+            function() emr_ids_coverage(track, "tb"),
+            function() emr_track.ids(track),
+            function() emr_db.subset(track, 1, FALSE),
+            function() emr_extract("ta", iterator = track),
+            function() emr_extract("ta", filter = track),
+            function() emr_extract(track),
+            function() emr_track.info(track)
+        )
+        for (f in calls) {
+            expect_match(in_other_process(tryCatch(f(), error = conditionMessage)), "src")
+        }
+    }
+    emr_track.logical.rm(c("l", "m"), force = TRUE)
+    expect_equal(emr_track.logical.ls(), character())
+})
+
+test_that("a track is not removed or moved when it became the source of a logical track in the meantime", {
+    skip_on_cran()
+    db <- fresh_db("lock_db_new_dependent")
+    emr_track.logical.create("l0", "ta")
+    lock <- lock_file(file.path(db, ".attrs"))
+    job <- parallel::mcparallel(tryCatch(emr_track.rm("ta", force = TRUE), error = conditionMessage))
+    Sys.sleep(1)
+    emr_track.logical.create("l1", "ta")
+    unlock_file(lock)
+    expect_match(suppressWarnings(collect_process(job)), "l1")
+    expect_true(all(emr_track.exists(c("ta", "l0", "l1"))))
+
+    lock <- lock_file(file.path(db, ".attrs"))
+    job <- parallel::mcparallel(emr_track.mv("ta", "tc"))
+    Sys.sleep(1)
+    emr_track.logical.create("l2", "ta")
+    unlock_file(lock)
+    suppressWarnings(collect_process(job))
+    for (track in c("l0", "l1", "l2")) expect_equal(emr_track.logical.info(track)$source, "tc")
+
+    emr_track.rm("tc", force = TRUE)
+    expect_equal(emr_track.ls(), "tb")
+})
+
+test_that("a logical track that fails to be moved stays as it was", {
+    db <- fresh_db("lock_db_mv_logical")
+    import_track("src", 1:2)
+    emr_track.logical.create("l", "src", 2)
+    emr_track.attr.set("l", "a", "v")
+    emr_track.var.set("l", "x", 1)
+    check <- function(track = "l") {
+        for (i in 1:2) {
+            expect_equal(emr_track.logical.ls(), track)
+            expect_equal(emr_track.logical.info(track), list(source = "src", values = 2))
+            expect_equal(emr_track.attr.get(track, "a"), "v")
+            expect_equal(emr_track.var.get(track, "x"), 1)
+            expect_equal(list.files(file.path(db, "logical"), "ltrack$"), paste0(track, ".ltrack"))
+            emr_db.reload()
+        }
+    }
+    expect_error(emr_track.mv("l", ".invalid"), "Invalid track name")
+    check()
+    dir.create(file.path(db, "logical", "m.ltrack"))
+    expect_error(emr_track.mv("l", "m"), "Failed to commit")
+    unlink(file.path(db, "logical", "m.ltrack"), recursive = TRUE)
+    check()
+    local({
+        fail_commits(file.path(db, ".logical_tracks"))
+        expect_error(emr_track.mv("l", "m"), "Failed to commit")
+    })
+    check()
+    expect_error(emr_track.mv("l", "l"), "already exists")
+    check()
+    emr_track.mv("l", "m")
+    check("m")
+})
+
+test_that("the source of logical tracks is not moved out of the global db", {
+    dbs <- fresh_db_pair("lock_db_mv_source")
+    import_track("src", 1:2)
+    emr_track.logical.create("l", "src", 2)
+    expect_error(emr_track.mv("src", "src", space = dbs[2]), "source of logical tracks")
+    expect_equal(emr_track.current_db("src"), dbs[1], ignore_attr = TRUE)
+    expect_equal(emr_extract("l")$l, 2)
+    emr_track.mv("src", "src2")
+    expect_equal(emr_track.logical.info("l"), list(source = "src2", values = 2))
+    emr_track.mv("ta", "ta_moved", space = dbs[2])
 })
 
 test_that("a track that cannot be written completely does not replace the existing one", {

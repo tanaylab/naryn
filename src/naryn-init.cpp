@@ -34,7 +34,7 @@ extern SEXP emr_check_named_filter(SEXP, SEXP, SEXP);
 extern SEXP emr_check_filter_attr_src(SEXP, SEXP);
 extern SEXP emr_check_filter_attr_time_shift(SEXP, SEXP);
 extern SEXP emr_check_filter_attr_expiration(SEXP, SEXP);
-extern SEXP emr_create_logical(SEXP, SEXP, SEXP, SEXP, SEXP);
+extern SEXP emr_create_logical(SEXP, SEXP, SEXP, SEXP);
 extern SEXP emr_remove_logical(SEXP, SEXP, SEXP);
 extern SEXP update_logical_tracks_file(SEXP, SEXP);
 extern SEXP logical_track_vtrack(SEXP, SEXP);
@@ -55,7 +55,7 @@ extern SEXP C_emr_time2month(SEXP, SEXP);
 extern SEXP C_emr_time2year(SEXP, SEXP);
 extern SEXP C_emr_date2time(SEXP, SEXP);
 extern SEXP emr_track_mv(SEXP, SEXP, SEXP, SEXP);
-extern SEXP emr_track_rm(SEXP, SEXP, SEXP);
+extern SEXP emr_track_rm(SEXP, SEXP, SEXP, SEXP);
 extern SEXP emr_track_info(SEXP, SEXP);
 extern SEXP emr_track_ids(SEXP, SEXP);
 extern SEXP emr_track_unique(SEXP, SEXP);
@@ -115,7 +115,7 @@ static const R_CallMethodDef CallEntries[] = {
      ENTRY(emr_check_filter_attr_time_shift), 2},
     {"emr_check_filter_attr_expiration",
      ENTRY(emr_check_filter_attr_expiration), 2},
-    {"emr_create_logical", ENTRY(emr_create_logical), 5},
+    {"emr_create_logical", ENTRY(emr_create_logical), 4},
     {"emr_remove_logical", ENTRY(emr_remove_logical), 3},
     {"update_logical_tracks_file", ENTRY(update_logical_tracks_file), 2},
     {"logical_track_vtrack", ENTRY(logical_track_vtrack), 2},
@@ -135,7 +135,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"C_emr_time2year", ENTRY(C_emr_time2year), 2},
     {"C_emr_date2time", ENTRY(C_emr_date2time), 2},
     {"emr_track_mv", ENTRY(emr_track_mv), 4},
-    {"emr_track_rm", ENTRY(emr_track_rm), 3},
+    {"emr_track_rm", ENTRY(emr_track_rm), 4},
     {"emr_track_info", ENTRY(emr_track_info), 2},
     {"emr_track_ids", ENTRY(emr_track_ids), 2},
     {"emr_track_unique", ENTRY(emr_track_unique), 2},

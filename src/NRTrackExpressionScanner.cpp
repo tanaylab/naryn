@@ -549,7 +549,7 @@ void NRTrackExprScanner::create_expr_iterator(IteratorWithFilter *itr, SEXP rite
     } else if (Rf_isString(riterator) && Rf_length(riterator) == 1 && g_db->logical_track(CHAR(Rf_asChar(riterator)))) { // iterator == logical track
         const EMRLogicalTrack *logical_track  =
             g_db->logical_track(CHAR(Rf_asChar(riterator)));        
-        expr_itr = new EMRTrackIterator(g_db->track(logical_track->source.c_str()), keepref, stime, etime);
+        expr_itr = new EMRTrackIterator(g_db->logical_track_source(CHAR(Rf_asChar(riterator))), keepref, stime, etime);
         
         if (logical_track->has_values()){
             filter = create_logical_track_filter(riterator, filter);
