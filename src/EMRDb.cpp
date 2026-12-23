@@ -1029,6 +1029,11 @@ bool EMRDb::check_track_write(const string &track, const string &db_id, bool ove
 
     check_track_name(track);
 
+    // A stray file with no track registered for it: still refuse to clobber it silently,
+    // but override is an explicit "rewrite this track", so let it through.
+    if (!override && !access(track_filename(db_id, track).c_str(), F_OK))
+        verror("File %s already exists", track_filename(db_id, track).c_str());
+
     return info && info->db_id != db_id;
 }
 

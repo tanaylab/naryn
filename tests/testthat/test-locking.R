@@ -1165,3 +1165,23 @@ test_that("logical tracks stay when a track that hides their source is removed o
     expect_equal(emr_track.logical.ls(), character())
     expect_equal(list.files(file.path(dbs[1], "logical"), "l", all.files = TRUE), character())
 })
+
+test_that("a new track does not replace a file that is not in the list of tracks", {
+    db <- fresh_db("lock_db_unlisted")
+    file <- file.path(db, "t.nrtrack")
+    unlisted <- function() file.copy(file.path(db, "ta.nrtrack"), file, overwrite = TRUE)
+    unlisted()
+    content <- readBin(file, "raw", 1e4)
+    expect_error(emr_track.create("t", "global", FALSE, "tb * 5"), "already exists")
+    expect_error(import_track("t", 1:3), "already exists")
+    # also when it appears during the scan
+    unlink(file)
+    f <- function(x) {
+        unlisted()
+        x
+    }
+    expect_error(emr_track.create("t", "global", FALSE, "f(tb)"), "already exists")
+    expect_equal(readBin(file, "raw", 1e4), content)
+    emr_track.create("t", "global", FALSE, "tb * 5", override = TRUE)
+    expect_equal(emr_extract("t")$t, 5)
+})
