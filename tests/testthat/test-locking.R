@@ -592,6 +592,22 @@ test_that("a track is moved to another file system", {
     emr_db.connect(db1)
 })
 
+test_that("attributes are not set on the track of another db when the track is removed in the meantime", {
+    skip_on_cran()
+    dbs <- fresh_db_pair("lock_db_attrs_db")
+    lock <- lock_file(file.path(dbs[2], ".attrs"))
+    job <- parallel::mcparallel(tryCatch(
+        emr_track.attr.set(c("tb", "ta"), c("a", "a"), c("v", "v")),
+        error = conditionMessage
+    ))
+    Sys.sleep(1)
+    emr_track.rm("ta", force = TRUE) # takes the lock, and releases it when it is done
+    unlock_file(lock)
+    expect_match(suppressWarnings(collect_process(job)), "ta")
+    expect_equal(nrow(emr_track.attr.export()), 0)
+    expect_false(file.exists(file.path(dbs[2], ".ta.attrs")))
+})
+
 test_that("a truncated file of a logical track is refused", {
     db <- fresh_db("lock_db_logical_truncated")
     import_track("src", 0:5)

@@ -1740,77 +1740,72 @@ EMRDb::Track2Attrs EMRDb::get_tracks_attrs(const vector<string> &tracks, vector<
 
 void EMRDb::set_tracks_attrs(const vector<string> &tracks, const vector<string> &attrs,
                              const vector<string> *vals) {
-    // db => indices of its tracks and their attributes files. All the tracks are looked up before
-    // anything is written, so that a missing track leaves the attributes of the others as they were.
-    std::map<string, vector<pair<size_t, string>>> db2tracks;
+    // the db of a track and its attributes file
+    auto attrs_file = [this](const string &track) -> pair<string, string> {
+        if (const TrackInfo *info = track_info(track))
+            return {info->db_id, track_attrs_filename(info->db_id, track)};
+        if (!logical_track_exists(track))
+            verror("Track %s does not exist", track.c_str());
+        return {m_rootdirs[0], logical_track_attrs_filename(track)}; // logical tracks are allowed only on the global db
+    };
+
+    vector<pair<string, string>> files;
+    set<string> db_ids;
+
+    for (const auto &track : tracks) {
+        files.push_back(attrs_file(track));
+        db_ids.insert(files.back().first);
+    }
+
+    // Setting attributes is a read-modify-write of the per-track attrs files, and of the db's
+    // aggregate .attrs cache that every reader is actually served from. All of it has to sit in
+    // ONE critical section, and it has to be the aggregate's lock - a per-track lock would let
+    // two setters on *different* tracks run concurrently, each rewrite the whole aggregate from
+    // its own view, and the loser's attribute would vanish from every fresh session while its
+    // per-track file still held the value. The nested acquire inside update_tracks_attrs_file
+    // below sees we already hold it and no-ops.
+    vector<string> lock_files;
+    for (const auto &db_id : db_ids)
+        lock_files.push_back(tracks_attrs_filename(db_id));
+    WriterLocks locks(*this, lock_files);
+
+    for (const auto &db_id : db_ids) {
+        // Always re-read: the file's timestamp does not tell two writes apart if they are closer
+        // than the resolution of the file system's clock.
+        m_tracks_attrs_ts[db_id] = {0, 0};
+        load_tracks_attrs(db_id);
+        // Removing a track removes its attributes under this lock: do not bring them back
+        reread_track_lists(db_id);
+    }
+
+    // All the tracks are checked before anything is written, so that a missing track leaves the
+    // attributes of the others as they were. A track of the same name in another db is another track.
+    for (size_t i = 0; i < tracks.size(); ++i) {
+        if (attrs_file(tracks[i]) != files[i])
+            verror("Track %s was moved or removed by another session", tracks[i].c_str());
+    }
 
     for (size_t i = 0; i < tracks.size(); ++i) {
-        Name2Track::iterator itrack = m_tracks.find(tracks[i]);
+        const string &track = tracks[i];
+        const string &db_id = files[i].first;
+        TrackAttrs track_attrs = EMRTrack::load_attrs(track.c_str(), files[i].second.c_str());
 
-        if (itrack != m_tracks.end()) {
-            const string &db_id = itrack->second.db_id;
-            db2tracks[db_id].emplace_back(i, track_attrs_filename(db_id, tracks[i]));
-        } else if (logical_track_exists(tracks[i])) {
-            // logical tracks are allowed only on the global db
-            db2tracks[m_rootdirs[0]].emplace_back(i, logical_track_attrs_filename(tracks[i]));
-        } else {
-            verror("Track %s does not exist", tracks[i].c_str());
+        // before 2.7.6 the file of the track did not hold the attributes with an empty value
+        for (const auto &attr : m_track2attrs[db_id][track]) {
+            if (attr.second.empty())
+                track_attrs.insert(attr);
         }
+
+        if (vals)
+            track_attrs[attrs[i]] = (*vals)[i];
+        else
+            track_attrs.erase(attrs[i]);
+
+        save_track_attrs(db_id, track, files[i].second, track_attrs);
     }
 
-    for (const auto &db_tracks : db2tracks) {
-        const string &db_id = db_tracks.first;
-
-        // Setting attributes is a read-modify-write of the per-track attrs files, and of the db's
-        // aggregate .attrs cache that every reader is actually served from. All of it has to sit in
-        // ONE critical section, and it has to be the aggregate's lock - a per-track lock would let
-        // two setters on *different* tracks run concurrently, each rewrite the whole aggregate from
-        // its own view, and the loser's attribute would vanish from every fresh session while its
-        // per-track file still held the value. The nested acquire inside update_tracks_attrs_file
-        // below sees we already hold it and no-ops.
-        int lock_fd = acquire_writer_lock(tracks_attrs_filename(db_id));
-
-        try {
-            // Always re-read: the file's timestamp does not tell two writes apart if they are closer
-            // than the resolution of the file system's clock.
-            m_tracks_attrs_ts[db_id] = {0, 0};
-            load_tracks_attrs(db_id);
-
-            // Removing a track removes its attributes under this lock: do not bring them back
-            reread_track_lists(db_id);
-            for (const auto &idx_fname : db_tracks.second) {
-                const string &track = tracks[idx_fname.first];
-                if (!track_exists(track) && !logical_track_exists(track))
-                    verror("Track %s does not exist", track.c_str());
-            }
-
-            for (const auto &idx_fname : db_tracks.second) {
-                const string &track = tracks[idx_fname.first];
-                const char *fname = idx_fname.second.c_str();
-                TrackAttrs track_attrs = EMRTrack::load_attrs(track.c_str(), fname);
-
-                // before 2.7.6 the file of the track did not hold the attributes with an empty value
-                for (const auto &attr : m_track2attrs[db_id][track]) {
-                    if (attr.second.empty())
-                        track_attrs.insert(attr);
-                }
-
-                if (vals)
-                    track_attrs[attrs[idx_fname.first]] = (*vals)[idx_fname.first];
-                else
-                    track_attrs.erase(attrs[idx_fname.first]);
-
-                save_track_attrs(db_id, track, fname, track_attrs);
-            }
-
-            update_tracks_attrs_file(db_id);
-        }
-        catch (...) {
-            release_writer_lock(lock_fd);
-            throw;
-        }
-        release_writer_lock(lock_fd);
-    }
+    for (const auto &db_id : db_ids)
+        update_tracks_attrs_file(db_id);
 }
 
 void EMRDb::save_track_attrs(const string &db_id, const string &track, const string &filename, const TrackAttrs &attrs) {

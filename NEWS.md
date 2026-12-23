@@ -24,6 +24,7 @@
 * A track that cannot be written completely, for example because the disk is full, no longer replaces the existing track. **All the records of the track were lost.**
 * `emr_track.mv` to a db on another file system copies the whole track, and removes the original only then. **Tracks of more than 2 GB were cut, and the original was deleted.**
 * A truncated file of a logical track is refused with a warning. The missing values were taken as 0.
+* `emr_track.attr.set` and `emr_track.attr.rm` fail if another session removes or moves the track in the meantime. The attribute could be written for a track that is no longer there. With several dbs nothing is changed if one of the tracks is missing.
 * All the sessions that write to a db should use this version: an older one can still overwrite the changes of others.
 * Fixed `emr_track.percentile` for integer values: it returned `NaN`.
 * A filter without `val` on a virtual track selects the points at which the virtual track has at least one record: `params` and `keepref` of the virtual track are respected, and `time.shift` of the filter is always added to the one of the virtual track (also with `val`), even when they are equal. **Such filters can now select other points than before.**
