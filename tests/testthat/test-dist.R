@@ -222,3 +222,20 @@ test_that("emr_dist works with fractions", {
 test_that("emr_dist fails when an expression has no breaks", {
     expect_error(emr_dist("track1", c(100, 500), "track2", iterator = "track1"), "Usage")
 })
+
+test_that("missing values in breaks are refused", {
+    for (breaks in list(c(0, NaN, 2), c(NA, 0, 2), c(0, 2, NA), c(1L, NA), c(NA, 1L))) {
+        expect_error(emr_dist("track0", breaks), "Breaks must not contain missing values")
+        expect_error(emr_dist("track0", c(0, 2), "track0", breaks), "Breaks must not contain missing values")
+        expect_error(emr_cor("track0", breaks, cor.exprs = "track0"), "Breaks must not contain missing values")
+    }
+})
+
+test_that("infinite breaks work", {
+    vals <- emr_extract("track0", names = "v")$v
+    for (breaks in list(c(-Inf, 500, Inf), c(500, Inf), c(-Inf, 500), c(-Inf, 300, 500, Inf), c(-Inf, Inf))) {
+        for (right in c(TRUE, FALSE)) {
+            expect_equal(as.vector(emr_dist("track0", breaks, right = right)), as.vector(table(cut(vals, breaks, right = right))))
+        }
+    }
+})
