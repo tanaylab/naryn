@@ -296,3 +296,17 @@ test_that("emr_char2time converts every string in its own format", {
     expect_equal(emr_char2time(emr_time2posix(day + 2, show_hour = TRUE)), day + 2)
     expect_error(emr_char2time(c("2016-03-25", "savta")), "not in a standard unambiguous format")
 })
+
+test_that("periodic iterators do not pass the hour of etime", {
+    stime <- emr_date2time(1, 1, 2002, 10)
+    for (args in list(
+        list(emr_monthly_iterator, emr_date2time(1, 3, 2002, 9), emr_date2time(1, 1:3, 2002, 10)),
+        list(emr_yearly_iterator, emr_date2time(1, 1, 2004, 9), emr_date2time(1, 1, 2002:2004, 10))
+    )) {
+        etime <- args[[2]]
+        expect_equal(args[[1]](stime, etime)$stime, args[[3]][1:2])
+        expect_equal(args[[1]](stime, etime, n = 5)$stime, args[[3]][1:2])
+        expect_equal(args[[1]](stime, etime, n = 1)$stime, args[[3]][1:2])
+        expect_equal(args[[1]](stime, etime + 1)$stime, args[[3]])
+    }
+})
