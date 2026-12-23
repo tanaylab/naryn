@@ -130,8 +130,8 @@ inline void NRTrackExpressionVars::set_vars(const EMRPoint &point, unsigned idx)
     for (TrackVars::iterator ivar = m_track_vars.begin(); ivar != m_track_vars.end(); ++ivar) {
         EMRTrack::DataFetcher &data_fetcher = ivar->imanager->data_fetcher;
 
-        if (ivar->imanager->interv.stime > ivar->imanager->interv.etime)
-            ivar->var[idx] = numeric_limits<double>::quiet_NaN();
+        if (ivar->imanager->interv.stime > ivar->imanager->interv.etime) // the window ends before time 0
+            ivar->var[idx] = data_fetcher.func() == EMRTrack::SIZE || data_fetcher.func() == EMRTrack::EXISTS ? 0 : numeric_limits<double>::quiet_NaN();
         else if (data_fetcher.func() == EMRTrack::QUANTILE)
             ivar->var[idx] = data_fetcher.quantile(ivar->percentile);
         else

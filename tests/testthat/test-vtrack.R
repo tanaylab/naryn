@@ -901,3 +901,15 @@ test_that("lm.slope and lm.intercept do not lose precision at late hours", {
         expect_equal(res, if (func == "lm.slope") slope else mean(value) - slope * mean(time), tolerance = 1e-9)
     }
 })
+
+test_that("size and exists are 0 when the window ends before time 0", {
+    emr_track.import("early_cat", space = "global", categorical = TRUE, src = data.frame(id = c(1, 1, 2), time = c(1, 6, 20), value = 1:3))
+    withr::defer(emr_track.rm("early_cat", force = TRUE))
+    for (func in c("size", "exists")) {
+        emr_vtrack.create("v_early", "early_cat", func = func, time.shift = c(-4, -3))
+        expect_equal(emr_extract("v_early", iterator = "early_cat", names = "v")$v, c(0, 0, 0))
+    }
+    emr_vtrack.create("v_early", "early_cat", func = "earliest", time.shift = c(-4, -3))
+    expect_true(all(is.na(emr_extract("v_early", iterator = "early_cat", names = "v")$v)))
+    emr_vtrack.rm("v_early")
+})
