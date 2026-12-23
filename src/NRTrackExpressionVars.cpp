@@ -34,19 +34,18 @@ void NRTrackExpressionVars::parse_expr(const string &expr, unsigned stime, unsig
         }
 
         // look for virtual tracks using emr_vtrack.exists R function
+        // (what is protected here is released when the session ends)
+        SEXP rvar;
         SEXP e;
-        PROTECT(e = Rf_lang2(Rf_install("emr_vtrack.exists"),
-                          Rf_mkString(var.c_str())));
+        rprotect(rvar = Rf_mkString(var.c_str()));
+        rprotect(e = Rf_lang2(Rf_install("emr_vtrack.exists"), rvar));
         bool vtrack_exists = Rf_asLogical(R_tryEval(e, g_naryn->env(), NULL));
-        UNPROTECT(1);
 
         if (vtrack_exists) {            
             // get the virtual track from R and add it
-            PROTECT(e = Rf_lang3(Rf_install(".emr_vtrack.get"),
-                                Rf_mkString(var.c_str()),
-                                Rf_ScalarLogical(0)));
+            rprotect(e = Rf_lang3(Rf_install(".emr_vtrack.get"), rvar, Rf_ScalarLogical(0))); // FALSE is not allocated
             SEXP vtrack = R_tryEval(e, g_naryn->env(), NULL);
-            UNPROTECT(1);
+            rprotect(vtrack);
             add_vtrack_var(var, vtrack, false, stime, etime);
         }
     }
