@@ -42,6 +42,7 @@
 * `emr_track.ls` and `emr_track.exists` accept a `db_id` that ends with a slash or is a relative path. They found no tracks.
 * After `emr_db.connect` or `emr_db.reload` fails in an expression of a query, the session stays connected as it was.
 * `emr_track.mv` and `emr_track.rm` move and remove the variables of a track together with it. **Variables were lost** when another session created a track of the old name at that moment, or when they could not be copied to a db on another file system: the track is not moved then.
+* `emr_track.rm` and `emr_track.mv` of a track that hides one of the global db keep the logical tracks whose source is the one of the global db. **The logical tracks were deleted**, and such a track could not be renamed.
 * All the sessions that write to a db should use this version: an older one can still overwrite the changes of others.
 * Fixed `emr_track.percentile` for integer values: it returned `NaN`.
 * A filter without `val` on a virtual track selects the points at which the virtual track has at least one record: `params` and `keepref` of the virtual track are respected, and `time.shift` of the filter is always added to the one of the virtual track (also with `val`), even when they are equal. **Such filters can now select other points than before.**

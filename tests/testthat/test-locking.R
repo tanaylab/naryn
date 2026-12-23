@@ -1124,3 +1124,31 @@ test_that("the variables of a track that cannot be moved with it stay", {
     expect_equal(files(), character())
     emr_db.connect(db1)
 })
+
+test_that("logical tracks stay when a track that hides their source is removed or renamed", {
+    dbs <- fresh_db_pair("lock_db_hidden_source")
+    import_track("src", c(7, 7, 8))
+    emr_track.logical.create("l", "src", 7)
+    emr_track.attr.set("l", "a", "v")
+    emr_track.var.set("l", "x", 1)
+    changes <- list(
+        function() emr_track.rm("src", force = TRUE),
+        function() emr_track.rm(c("src", "tb"), force = TRUE),
+        function() {
+            emr_track.mv("src", "own")
+            expect_equal(emr_extract("own")$own, 9)
+        }
+    )
+    for (change in changes) {
+        import_track("src", 9, space = dbs[2], override = TRUE)
+        change()
+        expect_equal(emr_track.dbs("src"), c(src = dbs[1]))
+        expect_equal(emr_track.logical.info("l"), list(source = "src", values = 7))
+        expect_equal(emr_extract("l")$id, 1:2)
+        expect_equal(emr_track.attr.get("l", "a"), "v")
+        expect_equal(emr_track.var.get("l", "x"), 1)
+    }
+    emr_track.rm("src", force = TRUE)
+    expect_equal(emr_track.logical.ls(), character())
+    expect_equal(list.files(file.path(dbs[1], "logical"), "l", all.files = TRUE), character())
+})

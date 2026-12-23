@@ -7,6 +7,7 @@
 #include <sys/mman.h>
 #include <unordered_map>
 #include <unordered_set>
+#include <unistd.h>
 #include <vector>
 #include <algorithm>
 
@@ -75,8 +76,15 @@ public:
         return ltrack_names;
     }
 
+    // The logical tracks that are moved or removed together with the track. There are none if it hides a
+    // track of the global db, which stays their source.
     const vector<string> dependent_logical_tracks(const string &src) {
         vector<string> dependent_ltracks;
+        const TrackInfo *info = track_info(src);
+
+        if (info && info->db_id != m_rootdirs[0] && !access(track_filename(m_rootdirs[0], src).c_str(), F_OK))
+            return dependent_ltracks;
+
         dependent_ltracks.reserve(m_logical_tracks.size());
         for (auto ltrack : m_logical_tracks) {
             if((string)ltrack.second.get_source() == src) {
