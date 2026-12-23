@@ -328,3 +328,11 @@ test_that("missing times stay missing in all the conversions", {
     expect_equal(emr_char2time(NA), NA_real_)
     expect_equal(emr_posix2time(as.POSIXct(character(0))), numeric(0))
 })
+
+test_that("conversions to time refuse what is not a date", {
+    expect_error(emr_char2time(5), "'char' must be strings or dates")
+    expect_error(emr_char2time(list(1)), "'char' must be strings or dates")
+    expect_error(emr_posix2time(5), "'posix' must be dates")
+    expect_error(emr_posix2time("2016-03-25"), "'posix' must be dates")
+    expect_equal(suppressWarnings(emr_char2time(NULL)), numeric(0))
+})

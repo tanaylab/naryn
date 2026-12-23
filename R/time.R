@@ -268,6 +268,10 @@ emr_time2char <- function(time, show_hour = FALSE) {
 #' @rdname emr_time2posix
 #' @export
 emr_posix2time <- function(posix) {
+    if (!is.object(posix) && !all(is.na(posix))) {
+        stop("'posix' must be dates, such as Date or POSIXct", call. = FALSE)
+    }
+
     day <- as.numeric(format(posix, "%d"))
     month <- as.numeric(format(posix, "%m"))
     year <- as.numeric(format(posix, "%Y"))
@@ -288,6 +292,9 @@ emr_char2time <- function(char) {
         char <- as.character(char)
     }
     if (!is.character(char)) { # dates
+        if (!is.object(char) && !is.null(char)) {
+            stop("'char' must be strings or dates, such as Date or POSIXct", call. = FALSE)
+        }
         return(emr_posix2time(char))
     }
 

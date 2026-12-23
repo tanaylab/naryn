@@ -25,7 +25,7 @@
 * Fixed the `stddev` function of virtual tracks. **Its results change for any window with more than two values.** They were too large, the more so the larger the mean of the values: 336.5 instead of 19.6 for 10 values around 1000, and 9.45 instead of 9.44 for 10 values around 5.
 * Fixed `emr_track.percentile` for integer values: it returned `NaN`.
 * A filter without `val` on a virtual track selects the points at which the virtual track has at least one record: `params` and `keepref` of the virtual track are respected, and `time.shift` of the filter is always added to the one of the virtual track (also with `val`), even when they are equal. **Such filters can now select other points than before.**
-* Filters on virtual tracks use `id.map`, and use and keep `keepref`. Fixed combinations of virtual tracks with filters and `time.shift`.
+* Filters on virtual tracks use `id.map`, and use and keep `keepref`. A filter on a virtual track with an `id.map` needs an explicit iterator now; before, the map was ignored. Fixed combinations of virtual tracks with filters and `time.shift`.
 * `emr_filter.create` refuses `expiration` on a virtual track when it cannot work, instead of failing when the filter is used.
 * Fixed `emr_filter.attr.val` and `emr_filter.attr.src` on logical tracks: a new `val` was ignored, and an alias of a track selected nothing. Fixed `operator` on logical tracks with values.
 * An empty vector such as `numeric(0)` in `val` of a filter or in `params` of a virtual track is an error. **It selected all the records of a physical track**, and none of a logical track with values. `NULL` and `c()` still mean all the values.
@@ -67,7 +67,7 @@
 * A `filter` which is not a string with an expression is refused by all the queries. An empty one crashed the session.
 * `emr_filter.create` refuses `val` which is not numeric also on logical tracks.
 * Fixed filters on virtual tracks with a long `filter`.
-* **Tracks which select different records of the same physical track cannot be used together without an iterator**, such as two logical tracks with different values, or a logical track with values and its source, also through virtual tracks. Such calls are now an error. Before, the records of the first track were used and the records of the others were missing.
+* **Tracks which select different records of the same physical track cannot be used together without an iterator**, such as two logical tracks with different values, or a logical track with values and its source, also through virtual tracks. Such calls are now an error. Before, the records of the first track were used: if it was the logical track, the records of the others were missing. Calls in which the first track has all the records, such as the physical track followed by the logical one, worked and need an iterator now, so that the result does not depend on the order.
 * A filter on a virtual track with another `time.shift` no longer needs an explicit `iterator`.
 * Fixed filters on virtual tracks over a data frame, and on virtual tracks whose own `filter` is a data frame in the environment of the caller.
 * Fixed filters with `val` on a virtual track with a `filter`, when the function is `exists` or `size` and `val` includes 0.
@@ -83,6 +83,7 @@
 * Fixed a data frame of id-time intervals used as a filter or together with one: points outside of `stime` and `etime` were returned when none of the intervals overlaps them, and with a subset of ids a negated filter could return points of an id that it excludes.
 * `emr_filter.create` accepts `expiration` when none of the requested values is in the logical track. The filter selects nothing.
 * Fixed filters on a virtual track whose own `filter` includes a negated filter with `keepref`: points with several references were lost.
+* `emr_posix2time` and `emr_char2time` have a clear error for numbers and other values that are not dates.
 
 # naryn 2.7.5
 
