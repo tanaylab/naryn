@@ -81,6 +81,8 @@
 * Fixed `!filter` as a part of a filter with `|`, such as `f1 | !f2`. **It could select points that pass neither side**, after the last point that the negated filter excludes.
 * Fixed a data frame of time intervals (`stime`, `etime`) used as a filter or together with one. **The points of all the ids but the first ones were missing**, or selected if the filter was negated.
 * Fixed a data frame of id-time intervals used as a filter or together with one: points outside of `stime` and `etime` were returned when none of the intervals overlaps them, and with a subset of ids a negated filter could return points of an id that it excludes.
+* `emr_filter.create` accepts `expiration` when none of the requested values is in the logical track. The filter selects nothing.
+* Fixed filters on a virtual track whose own `filter` includes a negated filter with `keepref`: points with several references were lost.
 
 # naryn 2.7.5
 

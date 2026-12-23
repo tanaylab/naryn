@@ -1955,3 +1955,46 @@ test_that("filter by a table of id-time intervals respects the subset and the ti
     excluded <- data.frame(id = ids[1])
     expect_equal(points(iterator = intervs, stime = 0, etime = 20, filter = "!excluded")$id, rep(ids[3], 2))
 })
+
+test_that("expiration is accepted when a logical track has none of the values", {
+    load_vtrack_filter_db()
+    withr::defer(emr_track.logical.rm("l_56", force = TRUE))
+    emr_track.logical.create("l_56", "t_all", c(5, 6))
+    for (args in list(list(val = 5, operator = "<"), list(val = 9))) {
+        do.call(emr_filter.create, c(list("f", "l_56", expiration = 5), args))
+        expect_equal(NROW(filter_points("f", "t_all")), 0)
+        expect_equal(nrow(filter_points("!f", "t_all")), 16)
+        expect_equal(emr_filter.attr.expiration("f"), 5)
+        expect_equal(emr_filter.attr.val("f"), args$val)
+    }
+    emr_filter.attr.val("f", 6)
+    emr_filter.create("expected", "t_all", val = 6, expiration = 5)
+    expect_equal(filter_points("f", "t_all"), filter_points("expected", "t_all"))
+
+    emr_vtrack.create("vt", "l_56", params = 9)
+    emr_filter.create("f_vt", "vt", expiration = 5)
+    expect_equal(NROW(filter_points("f_vt", "t_all")), 0)
+})
+
+test_that("time.shift of 0 is the same as no time.shift in a filter on a virtual track with keepref", {
+    load_vtrack_filter_db()
+    id <- emr_track.ids("t_all")$id[1]
+    emr_track.import("t_ref", space = "global", categorical = TRUE, src = data.frame(id = id, time = 1, ref = 0:1, value = 1:2))
+    emr_vtrack.create("vt", "t_ref", keepref = TRUE)
+    for (time.shift in list(NULL, 0, c(0, 0))) {
+        emr_filter.create("f", "vt", val = 1, time.shift = time.shift)
+        expect_equal(filter_points("f", "t_ref")$ref, 0)
+    }
+})
+
+test_that("negated filter with keepref in a virtual track does not hide records of the same hour", {
+    load_vtrack_filter_db()
+    id <- emr_track.ids("t_all")$id[1]
+    emr_track.import("t_ref", space = "global", categorical = TRUE, src = data.frame(id = id, time = 1, ref = 0:1, value = 1:2))
+    emr_track.import("t_first", space = "global", categorical = TRUE, src = data.frame(id = id, time = 1, ref = 0, value = 1))
+    emr_filter.create("first", "t_first", keepref = TRUE)
+    emr_vtrack.create("vt", "t_ref", func = "latest", filter = "!first")
+    emr_filter.create("f", "vt", val = 2)
+    expect_equal(emr_extract("vt", iterator = "t_ref")$vt, 2)
+    expect_equal(nrow(emr_extract("1", iterator = "t_ref", filter = "f", names = "v")), 1)
+})

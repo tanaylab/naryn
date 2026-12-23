@@ -69,10 +69,10 @@
         # when the user requests a filter with values
         # outside the scope of the logical track, we
         # need to simulate a filter which excludes
-        # all the data points in the track.
+        # all the data points in the track: NaN is
+        # not equal to any value.
         if (length(val) == 0) {
-            src <- data.frame(id = numeric(), time = numeric())
-            val <- NULL
+            val <- NaN
         }
     }
 
@@ -100,7 +100,8 @@
     # virtual track has a filter, we can optimize the extract call by applying
     # that filter. This holds only when all the virtual tracks have such a filter and
     # look at the point of the iterator itself (no time.shift or id.map). A filter with keepref may pass
-    # only at another reference of the same time, whose record the virtual track sees as well.
+    # only at another reference of the same time, whose record the virtual track sees as well, and without the
+    # references its negation may fail where some of the records pass.
     # In the future we would want to add another optimization and apply the original iterator
     # filters, excluding those which are virtual tracks.
     vtrack_filters <- vtracks %>%
@@ -113,7 +114,7 @@
                 iterator == emr_vtrack.info(.x)$src &&
                 # these functions have a value also where the filter does not pass
                 !tolower(emr_vtrack.info(.x)$func %||% "") %in% c("exists", "size") &&
-                (!keepref || !.emr_filter_keepref(emr_vtrack.info(.x)$filter))) %>%
+                !.emr_filter_keepref(emr_vtrack.info(.x)$filter)) %>%
         purrr::map_chr(~ paste(deparse(emr_vtrack.info(.x)$filter), collapse = " "))
 
     if (length(vtrack_filters) == length(vtracks)) {
