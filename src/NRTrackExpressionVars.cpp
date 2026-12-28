@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <memory>
 #include <unistd.h>
 
 #include "EMRDb.h"
@@ -7,6 +8,17 @@
 #include "NRPoint.h"
 #include "NRTrackExpressionScanner.h"
 #include "NRTrackExpressionVars.h"
+
+// Ignores the current ids subset until the end of the scope
+class IgnoreIdsSubset {
+public:
+    IgnoreIdsSubset() : m_current(const_cast<EMRDb::IdsSubset &>(g_db->ids_subset())) { m_current.swap(m_subset); }
+    ~IgnoreIdsSubset() { m_current.swap(m_subset); }
+
+private:
+    EMRDb::IdsSubset &m_current;
+    EMRDb::IdsSubset  m_subset;
+};
 
 NRTrackExpressionVars::NRTrackExpressionVars()
 {
@@ -34,19 +46,18 @@ void NRTrackExpressionVars::parse_expr(const string &expr, unsigned stime, unsig
         }
 
         // look for virtual tracks using emr_vtrack.exists R function
+        // (what is protected here is released when the session ends)
+        SEXP rvar;
         SEXP e;
-        PROTECT(e = Rf_lang2(Rf_install("emr_vtrack.exists"),
-                          Rf_mkString(var.c_str())));
+        rprotect(rvar = Rf_mkString(var.c_str()));
+        rprotect(e = Rf_lang2(Rf_install("emr_vtrack.exists"), rvar));
         bool vtrack_exists = Rf_asLogical(R_tryEval(e, g_naryn->env(), NULL));
-        UNPROTECT(1);
 
         if (vtrack_exists) {            
             // get the virtual track from R and add it
-            PROTECT(e = Rf_lang3(Rf_install(".emr_vtrack.get"),
-                                Rf_mkString(var.c_str()),
-                                Rf_ScalarLogical(0)));
+            rprotect(e = Rf_lang3(Rf_install(".emr_vtrack.get"), rvar, Rf_ScalarLogical(0))); // FALSE is not allocated
             SEXP vtrack = R_tryEval(e, g_naryn->env(), NULL);
-            UNPROTECT(1);
+            rprotect(vtrack);
             add_vtrack_var(var, vtrack, false, stime, etime);
         }
     }
@@ -325,24 +336,52 @@ void NRTrackExpressionVars::add_vtrack_var(const string &vtrack, SEXP rvtrack, b
 
                 EMRTrackData<float> track_data_float;
                 EMRTrackData<double> track_data_double;
-                vector<string> track_expr;
 
-                track_expr.push_back(imanager.name);
+                // the hours at which the virtual track looks: the time shifts of the id map are added to its own
+                int64_t min_shift = 0;
+                int64_t max_shift = 0;
 
-                NRTrackExprScanner scanner;
-
-                scanner.report_progress(false);
-
-                for (scanner.begin(track_expr, NRTrackExprScanner::REAL_T,
-                                   max((int)stime + imanager.sshift, 0),
-                                   min((int)etime + imanager.eshift, (int)EMRTimeStamp::MAX_HOUR),
-                                   false, R_NilValue, true, rfilter); !scanner.isend(); scanner.next())
-                {
-                    if (track->data_type() == EMRTrack::FLOAT) {
-                        track_data_float.add(scanner.point().id, scanner.point().timestamp, scanner.real());
-                    } else {
-                        track_data_double.add(scanner.point().id, scanner.point().timestamp, scanner.real());
+                if (!imanager.id_map.empty()) {
+                    min_shift = numeric_limits<int64_t>::max();
+                    max_shift = numeric_limits<int64_t>::min();
+                    for (const auto &id_shift : imanager.id_map) {
+                        min_shift = min(min_shift, (int64_t)id_shift.second.second);
+                        max_shift = max(max_shift, (int64_t)id_shift.second.second);
                     }
+                }
+
+                const int64_t max_hour = EMRTimeStamp::MAX_HOUR;
+
+                const unsigned from = min(max((int64_t)stime + imanager.sshift + min_shift, (int64_t)0), max_hour);
+                const unsigned to = min(max((int64_t)etime + imanager.eshift + max_shift, (int64_t)0), max_hour);
+
+                // an id of the subset may be mapped to an id outside of it
+                unique_ptr<IgnoreIdsSubset> ignore_subset;
+                if (!imanager.id_map.empty())
+                    ignore_subset.reset(new IgnoreIdsSubset);
+
+                // Not a scan of a track expression: at a record without a reference its value is that of all the
+                // records of the hour.
+                NRIteratorFilter filter;
+                filter.init(rfilter, from, to);
+
+                EMRTrack::Iterator itr(track, from, to);
+                for (itr.begin(); !itr.isend();) {
+                    const EMRPoint &point = itr.point();
+
+                    check_interrupt();
+                    if (filter.is_passed(point)) {
+                        if (track->data_type() == EMRTrack::FLOAT)
+                            track_data_float.add(point.id, point.timestamp, itr.val());
+                        else
+                            track_data_double.add(point.id, point.timestamp, itr.val());
+                        itr.next();
+                    } else if (filter.jumpto().id == (unsigned)-1)
+                        break;
+                    else if (filter.jumpto().id == point.id && filter.jumpto().timestamp.hour() == point.timestamp.hour())
+                        itr.next();
+                    else
+                        itr.next(filter.jumpto());
                 }
 
                 if (track->data_type() == EMRTrack::FLOAT) {

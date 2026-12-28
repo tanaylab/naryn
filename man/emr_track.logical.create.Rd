@@ -12,7 +12,8 @@ emr_track.logical.create(track, src, values = NULL)
 \item{src}{name of the physical tracks for each logical \code{track}}
 
 \item{values}{vector of selected values. When creating multiple logical tracks at once
-- \code{values} should be a list of vectors (with one vector of values for each logical track).}
+- \code{values} should be a list of vectors (with one vector of values for each logical track).
+The values must be whole numbers. If \code{NULL} - the logical track has all the values of \code{src}.}
 }
 \value{
 None.

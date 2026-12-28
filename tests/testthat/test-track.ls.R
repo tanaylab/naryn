@@ -61,3 +61,13 @@ test_that("emr_track.ls responds deletion of multiple tracks", {
     expect_false("test_track1" %in% emr_track.ls())
     expect_false("test_track2" %in% emr_track.ls())
 })
+
+test_that("emr_track.ls uses the arguments of grep for attributes", {
+    emr_track.attr.set("track0", "ls_group", "La.b")
+    withr::defer(emr_track.attr.rm("track0", "ls_group"))
+    expect_equal(emr_track.ls(ls_group = "la.b"), character(0))
+    expect_equal(emr_track.ls(ls_group = "la.b", ignore.case = TRUE), "track0")
+    expect_equal(emr_track.ls(ls_group = "(?i)la.b", perl = TRUE), "track0")
+    expect_equal(emr_track.ls(ls_group = "a.b", fixed = TRUE), "track0")
+    expect_equal(emr_track.ls(ls_group = "...b", fixed = TRUE), character(0))
+})

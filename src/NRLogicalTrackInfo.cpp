@@ -1,8 +1,11 @@
 #include <cmath>
+#include <memory>
 
 #include "naryn.h"
-#include "NRTrackExpressionScanner.h"
+#include "EMRDb.h"
+#include "EMRLogicalTrack.h"
 #include "EMRPoint.h"
+#include "EMRTrack.h"
 
 #ifndef R_NO_REMAP
 #  define R_NO_REMAP
@@ -15,7 +18,7 @@
 #endif
 
 struct LogicalTrackInfo {
-    set<int> unique_vals;    
+    set<double> unique_vals;
 	double minval;
 	double maxval;
     unsigned minid;
@@ -32,7 +35,8 @@ struct LogicalTrackInfo {
     }
 
     void update_val_info(double v) {
-        unique_vals.insert(v);
+        if (!std::isnan(v))
+            unique_vals.insert(v);
         num_vals++;
         minval = min(minval, v);
 	    maxval = max(maxval, v);
@@ -48,22 +52,32 @@ struct LogicalTrackInfo {
         num_vals(0) {}
 };
 
+// Replaces g_db with a clean EMRDb instance, in order to ignore the current ids subset, until the end of the scope
+class CleanDb {
+public:
+    CleanDb(const vector<string> &dbdirs, const vector<bool> &load_on_demand) : m_db(new EMRDb), m_orig_db(g_db) {
+        m_db->init(dbdirs, load_on_demand, false);
+        g_db = m_db.get();
+    }
+
+    ~CleanDb() { g_db = m_orig_db; }
+
+private:
+    unique_ptr<EMRDb> m_db;
+    EMRDb            *m_orig_db;
+};
 
 
 extern "C" {
 
-SEXP emr_logical_track_user_info(SEXP _track, SEXP _expr, SEXP _stime, SEXP _etime, SEXP _iterator_policy, SEXP _keepref, SEXP _filter, SEXP _dbdirs, SEXP _envir)
+SEXP emr_logical_track_user_info(SEXP _track, SEXP _source, SEXP _dbdirs, SEXP _envir)
 
 {
-    EMRDb *new_g_db = NULL;
 	try {
         Naryn naryn(_envir);
         
         enum { PATH, TYPE, DATA_TYPE, CATEGORICAL, NUM_VALS, NUM_UNIQUE_VALS, MIN_VAL, MAX_VAL, MIN_ID, MAX_ID, MIN_TIME, MAX_TIME, NUM_COLS };
         const char *COL_NAMES[NUM_COLS] = { "path", "type", "data.type", "categorical", "num.vals", "num.unique.vals", "min.val", "max.val", "min.id", "max.id", "min.time", "max.time" };
-
-        // we create a clean EMRDb instance in order to ignore the current ids subset
-        new_g_db = new EMRDb;
 
         vector<string> dbdirs; 
         vector<bool> load_on_demand; 
@@ -78,23 +92,29 @@ SEXP emr_logical_track_user_info(SEXP _track, SEXP _expr, SEXP _stime, SEXP _eti
                 load_on_demand.push_back(true);
         }
 
-        new_g_db->init(dbdirs, load_on_demand, false);
-
-        swap(g_db, new_g_db);
+        const char *logical_trackname = CHAR(STRING_ELT(_track, 0));
+        string path = g_db->logical_track_filename(string(logical_trackname));
+        const EMRLogicalTrack *logical_track = g_db->logical_track(logical_trackname);
+        if (!logical_track)
+            verror("Logical track %s does not exist", logical_trackname);
+        const unordered_set<double> vals = logical_track->record_values();
+        CleanDb clean_db(dbdirs, load_on_demand);
 
         LogicalTrackInfo summary;
-        NRTrackExprScanner scanner;
-        const char *logical_trackname = CHAR(STRING_ELT(_track, 0));
-        const char *trackname = CHAR(STRING_ELT(_expr, 0));
+        const char *trackname = CHAR(STRING_ELT(_source, 0));
         EMRTrack *track = g_db->track(trackname);
+        if (!track)
+            verror("Source track %s of logical track %s does not exist", trackname, logical_trackname);
 
-        for (scanner.begin(_expr, NRTrackExprScanner::REAL_T, _stime, _etime,
-                           _iterator_policy, _keepref, _filter);
-             !scanner.isend(); scanner.next()) {
-            summary.update_id_time_info(scanner.point());
-            summary.update_val_info(scanner.real());
+        // Not a scan of a track expression: at a record without a reference its value is that of all the
+        // records of the hour.
+        EMRTrack::Iterator itr(track, 0, (unsigned)-1, unordered_set<double>(vals));
+        for (itr.begin(); !itr.isend(); itr.next()) {
+            check_interrupt();
+            summary.update_id_time_info(itr.point());
+            summary.update_val_info(itr.val());
         }
-            
+
 		SEXP answer;
         SEXP names, rtype, rdata_type, rcategorical, rnum_vals, rmin_id, rmax_id, rmin_time, rmax_time,  rmin_val, rmax_val, rnum_unique_vals, rpath;
 
@@ -113,20 +133,18 @@ SEXP emr_logical_track_user_info(SEXP _track, SEXP _expr, SEXP _stime, SEXP _eti
         rprotect(rmin_time = RSaneAllocVector(INTSXP, 1));
         rprotect(rmax_time = RSaneAllocVector(INTSXP, 1));
 
-        string path(
-            new_g_db->logical_track_filename(string(logical_trackname)));
         SET_STRING_ELT(rpath, 0, Rf_mkChar(path.c_str()));
         SET_STRING_ELT(rtype, 0, Rf_mkChar(EMRTrack::TRACK_TYPE_NAMES[track->track_type()]));
         SET_STRING_ELT(rdata_type, 0, Rf_mkChar(EMRTrack::DATA_TYPE_NAMES[track->data_type()]));
         LOGICAL(rcategorical)[0] = track->is_categorical();
         INTEGER(rnum_vals)[0] = summary.num_vals;
         INTEGER(rnum_unique_vals)[0] = summary.unique_vals.size();
-        REAL(rmin_val)[0] = summary.minval ? summary.minval : numeric_limits<double>::quiet_NaN();
-        REAL(rmax_val)[0] = summary.maxval ? summary.maxval : numeric_limits<double>::quiet_NaN();
-        INTEGER(rmin_id)[0] = summary.minid;
-        INTEGER(rmax_id)[0] = summary.maxid;
-        INTEGER(rmin_time)[0] = summary.mintime;
-        INTEGER(rmax_time)[0] = summary.maxtime;
+        REAL(rmin_val)[0] = summary.num_vals ? summary.minval : numeric_limits<double>::quiet_NaN();
+        REAL(rmax_val)[0] = summary.num_vals ? summary.maxval : numeric_limits<double>::quiet_NaN();
+        INTEGER(rmin_id)[0] = summary.num_vals ? summary.minid : NA_INTEGER;
+        INTEGER(rmax_id)[0] = summary.num_vals ? summary.maxid : NA_INTEGER;
+        INTEGER(rmin_time)[0] = summary.num_vals ? summary.mintime : NA_INTEGER;
+        INTEGER(rmax_time)[0] = summary.num_vals ? summary.maxtime : NA_INTEGER;
 
         for (int i = 0; i < NUM_COLS; i++)
             SET_STRING_ELT(names, i, Rf_mkChar(COL_NAMES[i]));
@@ -146,17 +164,10 @@ SEXP emr_logical_track_user_info(SEXP _track, SEXP _expr, SEXP _stime, SEXP _eti
 
         Rf_setAttrib(answer, R_NamesSymbol, names);
 
-        swap(g_db, new_g_db);
-        delete new_g_db;
         rreturn(answer);
-
-        } catch (TGLException &e) {
-            swap(g_db, new_g_db);
-            delete new_g_db;
-		    rerror("%s", e.msg());
+    } catch (TGLException &e) {
+        rerror("%s", e.msg());
     } catch (const bad_alloc &e) {
-        swap(g_db, new_g_db);
-        delete new_g_db;
         rerror("Out of memory");
     }
 	rreturn(R_NilValue);

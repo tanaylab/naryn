@@ -1,7 +1,3 @@
-.emr_track.attrs.fname <- function(track) {
-    paste0(.emr_track.dir(track), "/.", track, ".attrs")
-}
-
 #' Returns attributes values of tracks
 #'
 #' Returns attributes values of tracks.
@@ -152,17 +148,7 @@ emr_track.attr.rm <- function(track, attr) {
         stop("The following tracks appear more than once: ", paste(unique(track[dups]), collapse = ", "))
     }
 
-    if (length(track) > 1) {
-        purrr::walk(track, function(tr) {
-            .emr_call("emr_set_track_attr", tr, attr, NULL, FALSE, .emr_env())
-        })
-        dbs <- emr_track.dbs(track, dataframe = FALSE)
-        purrr::walk(dbs, ~ {
-            .emr_call("update_tracks_attrs_file", .x, .emr_env())
-        })
-    } else {
-        .emr_call("emr_set_track_attr", track, attr, NULL, TRUE, .emr_env())
-    }
+    .emr_call("emr_set_track_attr", track, rep(attr, length(track)), NULL, .emr_env())
 
     retv <- 0 # suppress return value
 }
@@ -213,17 +199,7 @@ emr_track.attr.set <- function(track, attr, value) {
         stop("Value must be in ASCII encoding", call. = FALSE)
     }
 
-    if (length(track) > 1) {
-        purrr::pwalk(list(track, attr, value), function(tr, a, v) {
-            .emr_call("emr_set_track_attr", tr, a, v, FALSE, .emr_env())
-        })
-        dbs <- emr_track.dbs(track, dataframe = FALSE)
-        purrr::walk(dbs, ~ {
-            .emr_call("update_tracks_attrs_file", .x, .emr_env())
-        })
-    } else {
-        .emr_call("emr_set_track_attr", track, attr, value, TRUE, .emr_env())
-    }
+    .emr_call("emr_set_track_attr", track, attr, value, .emr_env())
 
     retv <- 0 # suppress return value
 }

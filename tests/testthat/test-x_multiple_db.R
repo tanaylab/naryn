@@ -821,3 +821,86 @@ test_that("writing under an unregistered copy in a db of higher priority warns",
         "takes priority"
     )
 })
+
+test_that("connecting to a single db forgets the last db of the previous connection", {
+    prev_roots <- .naryn$EMR_ROOTS
+    withr::defer(emr_db.connect(prev_roots))
+
+    emr_db.connect(prev_roots[1:2])
+    expect_equal(.naryn$EMR_UROOT, prev_roots[2])
+    expect_no_warning(emr_db.connect(prev_roots[1]))
+    expect_null(.naryn$EMR_UROOT)
+    src <- data.frame(id = 2, time = 1000, ref = 1, value = 1)
+    expect_error(emr_track.import("single", "user", categorical = TRUE, src = src), "User space root directory is not set")
+})
+
+test_that("no db is connected after emr_db.reload or emr_db.connect fail", {
+    prev_roots <- .naryn$EMR_ROOTS
+    db <- normalizePath(withr::local_tempdir())
+    withr::defer(emr_db.connect(prev_roots))
+
+    emr_db.connect(db)
+    # the list of tracks cannot be replaced by a file
+    unlink(file.path(db, ".naryn"))
+    dir.create(file.path(db, ".naryn", "dir"), recursive = TRUE)
+    expect_no_warning(expect_error(emr_db.reload()))
+    expect_null(emr_db.ls())
+    expect_error(emr_track.ls(), "Database root directory is not set")
+    expect_error(emr_entries.ls(), "Database root directory is not set")
+    expect_error(emr_entries.set("a", 1), "Database root directory is not set")
+
+    expect_no_warning(expect_error(emr_db.connect(db)))
+    expect_null(emr_db.ls())
+})
+
+# Three dbs with a track named "same". Its value is the number of the db.
+three_dbs <- function(env = parent.frame()) {
+    prev_roots <- .naryn$EMR_ROOTS
+    withr::defer(emr_db.connect(prev_roots), envir = env)
+    purrr::map_chr(1:3, ~ {
+        db <- normalizePath(withr::local_tempdir(.local_envir = env))
+        emr_db.connect(db)
+        emr_track.import("same", categorical = FALSE, src = data.frame(id = 1, time = 1, ref = -1, value = .x))
+        db
+    })
+}
+
+test_that("emr_track.dbs follows the order of the last connection", {
+    dbs <- three_dbs()
+    connections <- list(1:2, 2:1, 1:2, 1:3, c(3, 1, 2), 3:1, 2, c(2, 3), c(3, 2), c(2, 3, 1), 1:3)
+    for (do_reload in c(FALSE, TRUE)) {
+        for (connection in connections) {
+            emr_db.connect(dbs[connection], do_reload = do_reload)
+            expect_equal(emr_track.dbs("same"), dbs[connection], ignore_attr = TRUE)
+            expect_equal(emr_extract("same")$same, tail(connection, 1))
+        }
+    }
+
+    emr_track.rm("same", force = TRUE)
+    expect_equal(emr_track.dbs("same"), dbs[1:2], ignore_attr = TRUE)
+    expect_equal(emr_extract("same")$same, 2)
+    emr_db.connect(dbs[c(3, 2, 1)])
+    expect_equal(emr_track.dbs("same"), dbs[2:1], ignore_attr = TRUE)
+    expect_equal(emr_extract("same")$same, 1)
+})
+
+test_that("a track is taken from the previous db when its file was removed from the last one", {
+    dbs <- three_dbs()
+    emr_db.connect(dbs)
+
+    # by another session
+    job <- parallel::mcparallel(emr_track.rm("same", force = TRUE))
+    parallel::mccollect(job)
+    expect_equal(emr_track.dbs("same"), dbs[1:2], ignore_attr = TRUE)
+    expect_equal(emr_extract("same")$same, 2)
+
+    # by hand
+    unlink(file.path(dbs[2], "same.nrtrack"))
+    emr_db.reload()
+    expect_equal(emr_track.dbs("same"), dbs[1], ignore_attr = TRUE)
+    expect_equal(emr_extract("same")$same, 1)
+})
+
+test_that("emr_db.connect refuses an empty vector", {
+    expect_error(emr_db.connect(character(0)), "Usage")
+})

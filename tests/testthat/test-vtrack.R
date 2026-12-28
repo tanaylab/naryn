@@ -118,7 +118,36 @@ test_that("emr_vtrack works", {
 test_that("emr_vtrack works", {
     emr_vtrack.clear()
     emr_vtrack.create("v1", "track0", func = "stddev", time.shift = c(-100, 200))
-    expect_regression(emr_extract("v1", stime = 100, etime = 500), "vtrack.14")
+    res <- emr_extract("v1", stime = 100, etime = 500)
+
+    recs <- emr_extract("track0", names = "val", keepref = TRUE)
+    recs <- split(recs, recs$id)
+    expected <- purrr::map2_dbl(res$id, res$time, ~ {
+        r <- recs[[as.character(.x)]]
+        sd(r$val[r$time >= .y - 100 & r$time <= .y + 200], na.rm = TRUE)
+    })
+    expect_true(sum(!is.na(expected)) > 100)
+    expected[is.na(expected)] <- NaN
+    expect_equal(res$v1, expected, tolerance = 1e-6)
+    expect_regression(res, "vtrack.14.stddev")
+})
+
+test_that("stddev does not depend on the mean and on the number of the values", {
+    withr::defer(emr_vtrack.clear())
+    withr::defer(emr_track.rm("t_sd", force = TRUE))
+    set.seed(60427)
+    for (mean in c(0, 5, 100, 1000)) {
+        for (n in c(1, 2, 3, 10, 50)) {
+            vals <- round(rnorm(n, mean, 15)) # whole numbers are kept exactly in a track
+            if (emr_track.exists("t_sd")) {
+                emr_track.rm("t_sd", force = TRUE)
+            }
+            emr_track.import("t_sd", space = "global", categorical = FALSE, src = data.frame(id = 1, time = seq_len(n), value = vals))
+            emr_vtrack.create("vt_sd", "t_sd", func = "stddev", time.shift = c(0, 1000))
+            res <- emr_extract("vt_sd", iterator = data.frame(id = 1, time = 1))$vt_sd
+            expect_equal(as.numeric(res), if (n == 1) NaN else sd(vals), tolerance = 1e-6, info = paste(mean, n))
+        }
+    }
 })
 
 test_that("emr_vtrack works", {
@@ -518,6 +547,15 @@ test_that("emr_vtrack.attr.params works", {
     expect_equal(emr_vtrack.attr.params("v1"), 26)
 })
 
+test_that("emr_vtrack.attr.params does not accept NA together with other values", {
+    emr_vtrack.clear()
+    emr_vtrack.create("v1", "ph1", params = 15)
+    expect_error(emr_vtrack.attr.params("v1", c(15, NA)), "NA cannot be used as params together with other values")
+    expect_equal(emr_vtrack.attr.params("v1"), 15)
+    emr_vtrack.attr.params("v1", NA)
+    expect_true(is.na(emr_vtrack.attr.params("v1")))
+})
+
 test_that("emr_vtrack.attr.keepref works", {
     emr_vtrack.clear()
     emr_vtrack.create("v1", "track1")
@@ -543,6 +581,38 @@ test_that("emr_vtrack.attr.id.map works", {
             -1L
         ))
     )
+})
+
+test_that("emr_vtrack.attr.id.map has the same effect as id.map of emr_vtrack.create", {
+    emr_vtrack.clear()
+    ids <- emr_track.ids("track1")$id
+    id_map <- data.frame(id1 = ids, id2 = rev(ids))
+    emr_vtrack.create("v1", "track1")
+    emr_vtrack.create("v2", "track1", id.map = id_map)
+    expect_equal(emr_vtrack.attr.id.map("v2"), id_map)
+
+    r1 <- emr_extract("v1", iterator = "track1", names = "value")
+    r2 <- emr_extract("v2", iterator = "track1", names = "value")
+    expect_false(isTRUE(all.equal(r1, r2)))
+
+    emr_vtrack.attr.id.map("v1", id_map)
+    expect_equal(emr_extract("v1", iterator = "track1", names = "value"), r2)
+
+    emr_vtrack.attr.id.map("v1", NULL)
+    expect_null(emr_vtrack.attr.id.map("v1"))
+    expect_equal(emr_extract("v1", iterator = "track1", names = "value"), r1)
+})
+
+test_that("emr_vtrack.attr.func and emr_vtrack.attr.time.shift accept NULL", {
+    emr_vtrack.clear()
+    emr_vtrack.create("v1", "track1", func = "max", time.shift = c(-10, 20))
+    emr_vtrack.attr.func("v1", NULL)
+    expect_null(emr_vtrack.attr.func("v1"))
+    emr_vtrack.attr.time.shift("v1", NULL)
+    expect_null(emr_vtrack.attr.time.shift("v1"))
+
+    emr_vtrack.create("v2", "track1")
+    expect_equal(emr_extract("v1", iterator = "track2", names = "value"), emr_extract("v2", iterator = "track2", names = "value"))
 })
 
 test_that("emr_vtrack.attr.filter works", {
@@ -735,6 +805,33 @@ test_that("emr_vtrack.from_name works with filter and time shift", {
 })
 
 
+test_that("emr_vtrack.from_name works with a vector of names", {
+    emr_vtrack.clear()
+    names <- c(emr_vtrack.name("track2", func = "max"), emr_vtrack.name("track1", func = "min", time.shift = 10))
+    expect_equal(emr_vtrack.create_from_name(names), names)
+    expect_equal(emr_vtrack.attr.src(names[1]), "track2")
+    expect_equal(emr_vtrack.attr.func(names[2]), "min")
+    expect_equal(emr_vtrack.attr.time.shift(names[2]), 10)
+})
+
+test_that("emr_vtrack.from_name restores the arguments", {
+    emr_vtrack.clear()
+    emr_filter.create("filter1", "track2", keepref = TRUE)
+    withr::defer(emr_filter.rm("filter1"))
+    args <- list(
+        list(src = "track2", func = "quantile", params = 0.5),
+        list(src = "track2", func = "quantile", params = 0.25, time.shift = c(-10.5, 20), filter = "filter1"),
+        list(src = "ph1", params = c(2, 3)),
+        list(src = "ph1", func = "exists", params = c(-1, 15), time.shift = -5)
+    )
+    for (a in args) {
+        name <- do.call(emr_vtrack.name, a)
+        emr_vtrack.create_from_name(name)
+        do.call(emr_vtrack.create, c(vtrack = "v1", a))
+        expect_equal(.naryn$EMR_VTRACKS[[name]], .naryn$EMR_VTRACKS$v1)
+    }
+})
+
 test_that("emr_vtrack.name generates the correct name for a virtual track", {
     # Test with all parameters provided
     name <- emr_vtrack.name(src = "test_src", func = "test_func", params = c(1, 2, 3), keepref = TRUE, time.shift = 1.5, id.map = NULL, filter = "filter1")
@@ -767,4 +864,71 @@ test_that("emr_vtrack.name generates the correct name for a virtual track", {
 
     # Test with non-NULL id.map
     expect_error(emr_vtrack.name(src = "test_src", func = "test_func", params = c(1, 2), keepref = FALSE, time.shift = NULL, id.map = list(id1 = c(1, 2)), filter = NULL), "Cannot generate automatic virtual track name when id.map is not NULL")
+})
+
+test_that("names of virtual tracks are exact and are read back", {
+    emr_vtrack.clear()
+    expect_equal(emr_vtrack.name("ph1", params = c(99999, 1.23456)), "vt_ph1.func_params_1.23456_99999.krF")
+    expect_equal(emr_vtrack.name("ph1", time.shift = c(-99999, 0)), "vt_ph1.func_params_.krF.ts_minus99999_0")
+
+    name <- emr_vtrack.name("ph1", params = c(99999, -99999), time.shift = c(-99999, 99995))
+    emr_vtrack.create_from_name(name)
+    expect_setequal(emr_vtrack.attr.params(name), c(99999, -99999))
+    expect_equal(emr_vtrack.attr.time.shift(name), c(-99999, 99995))
+
+    # NA selects nothing
+    for (na in list(NA, NA_real_, NaN)) {
+        name <- emr_vtrack.name("ph1", params = na)
+        expect_silent(emr_vtrack.create_from_name(name))
+        expect_true(is.na(emr_vtrack.attr.params(name)))
+        expect_true(all(is.na(emr_extract(name, iterator = "ph1", names = "v")$v)))
+    }
+
+    expect_error(emr_vtrack.create_from_name("vt_ph1.func_params_.krF.ts_1_minus_2"), "emr_vtrack.name")
+})
+
+test_that("lm.slope and lm.intercept do not lose precision at late hours", {
+    emr_vtrack.clear()
+    id <- emr_track.ids("track0")$id[1]
+    time <- 1050000 + 1:10
+    value <- 10000 + (1:10 * 7919) %% 101 / 7
+    # the track keeps the values in single precision
+    value <- readBin(writeBin(value, raw(), size = 4), "numeric", n = 10, size = 4)
+    slope <- cov(time, value) / var(time)
+    for (func in c("lm.slope", "lm.intercept")) {
+        emr_vtrack.create("v1", list(data.frame(id, time, value), FALSE), func = func, time.shift = c(-10, 10))
+        res <- emr_extract("v1", iterator = data.frame(id = id, time = 1050005))$v1
+        expect_equal(res, if (func == "lm.slope") slope else mean(value) - slope * mean(time), tolerance = 1e-9)
+    }
+})
+
+test_that("a virtual track with a filter sees each record with its own value", {
+    # the record without a reference shares its hour with another record
+    emr_track.import("dx_own", space = "global", categorical = TRUE, src = data.frame(id = c(1, 1, 2), time = 5, ref = c(-1, 1, -1), value = c(3, 5, 3)))
+    withr::defer(emr_track.rm("dx_own", force = TRUE))
+    emr_track.logical.create("dx_own_3", "dx_own", 3)
+    points <- data.frame(id = 1:3, time = 5)
+    emr_vtrack.create("v_own", "dx_own", func = "exists", params = 3, filter = "dx_own")
+    withr::defer(emr_vtrack.rm("v_own"))
+    expect_equal(emr_extract("v_own", iterator = points, names = "v")$v, c(1, 1, 0))
+    emr_vtrack.create("v_own", "dx_own_3", func = "size", filter = "dx_own_3")
+    expect_equal(emr_extract("v_own", iterator = points, names = "v")$v, c(1, 1, 0))
+})
+
+test_that("the filter of a virtual track with an id.map sees ids outside of the subset", {
+    emr_track.import("t_map", space = "global", categorical = FALSE, src = data.frame(id = 1:2, time = 5, value = c(7, 42)))
+    withr::defer(emr_track.rm("t_map", force = TRUE))
+    emr_filter.create("f_map", "t_map", val = 42)
+    withr::defer(emr_filter.rm("f_map"))
+    emr_vtrack.create("v_map", "t_map", id.map = data.frame(id1 = 1:2, id2 = 2:1), filter = "f_map")
+    withr::defer(emr_vtrack.rm("v_map"))
+    points <- data.frame(id = 1:2, time = 5)
+    expect_equal(emr_extract("v_map", iterator = points, names = "v")$v, c(42, NaN))
+
+    emr_db.subset(data.frame(id = 1), fraction = 1, complementary = FALSE)
+    withr::defer(emr_db.subset(NULL))
+    res <- emr_extract("v_map", iterator = points, names = "v")
+    expect_equal(res$id, 1)
+    expect_equal(res$v, 42)
+    expect_equal(emr_extract("1", iterator = points, filter = "v_map", names = "v")$id, 1)
 })

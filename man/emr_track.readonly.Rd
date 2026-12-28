@@ -24,7 +24,8 @@ This function gets or sets "readonly-ness" of the track. If 'readonly' is
 "readonly-ness" to the value indicated by 'readonly'.
 
 Logical tracks inherit their "readonly-ness" from the source
-physical tracks.
+physical tracks: a logical track is also R/O when its source is. Setting the
+property of a logical track does not change its source.
 
 Overriding a track also overrides it's "readonly-ness", it's
 "readonly-ness" will persist when the track is no longer overridden

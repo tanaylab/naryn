@@ -16,15 +16,35 @@
 #include "naryn.h"
 #include "NRTrackExpressionScanner.h"
 
-struct Avg {
-    double avg() const { return n ? sum / n : numeric_limits<double>::quiet_NaN(); }
-    void add(double v) { sum += v; ++n; }
+// Statistics of the pairs in which both x and y are not NaN. The sums of the products are of the differences from
+// the running means (Welford's algorithm): unlike sum(x*y) they do not lose precision when the means are large.
+struct PairStat {
+    void add(double x, double y) {
+        ++n;
+        sum_x += x;
+        sum_y += y;
 
-    double sum {0};
-    int    n {0};
+        double diff_x = x - mean_x;
+        double diff_y = y - mean_y;
+
+        mean_x += diff_x / n;
+        mean_y += diff_y / n;
+        sum_xx += diff_x * (x - mean_x);
+        sum_yy += diff_y * (y - mean_y);
+        sum_xy += diff_x * (y - mean_y);
+    }
+
+    double n {0};
+    double sum_x {0};
+    double sum_y {0};
+    double mean_x {0};
+    double mean_y {0};
+    double sum_xx {0};
+    double sum_yy {0};
+    double sum_xy {0};
 };
 
-typedef vector<vector<Avg>> AvgMatrix;
+typedef vector<vector<PairStat>> PairStatMatrix;
 
 extern "C" {
 
@@ -59,9 +79,7 @@ SEXP emr_covariance(SEXP _exprs, SEXP _breaks, SEXP _include_lowest, SEXP _right
         uint64_t num_vals = totalbins * num_cov_exprs * num_cov_exprs;
         g_naryn->verify_max_data_size(num_vals, "Result");
 
-        vector<AvgMatrix> avg_x(totalbins, AvgMatrix(num_cov_exprs, vector<Avg>(num_cov_exprs)));   // avg(x)   given y != Nan
-        vector<AvgMatrix> avg_xx(totalbins, AvgMatrix(num_cov_exprs, vector<Avg>(num_cov_exprs)));  // avg(x*x) given y != Nan
-        vector<AvgMatrix> avg_xy(totalbins, AvgMatrix(num_cov_exprs, vector<Avg>(num_cov_exprs)));  // avg(x*y)
+        vector<PairStatMatrix> pair_stats(totalbins, PairStatMatrix(num_cov_exprs, vector<PairStat>(num_cov_exprs)));  // only i <= j is used
 
         vector<uint64_t> distribution(totalbins, 0);
         vector<double> vals(bins_manager.get_num_bin_finders());
@@ -74,15 +92,12 @@ SEXP emr_covariance(SEXP _exprs, SEXP _breaks, SEXP _include_lowest, SEXP _right
 
             if (index >= 0) {
                 for (uint64_t i = 0; i < num_cov_exprs; ++i) {
-                    for (uint64_t j = 0; j < num_cov_exprs; ++j) {
+                    for (uint64_t j = i; j < num_cov_exprs; ++j) {
                         double x = scanner.real(num_breaks_exprs + i);
                         double y = scanner.real(num_breaks_exprs + j);
 
-                        if (!std::isnan(x) && !std::isnan(y)) {
-                            avg_x[index][i][j].add(x);
-                            avg_xx[index][i][j].add(x * x);
-                            avg_xy[index][i][j].add(x * y);
-                        }
+                        if (!std::isnan(x) && !std::isnan(y))
+                            pair_stats[index][i][j].add(x, y);
                     }
                 }
             }
@@ -108,20 +123,17 @@ SEXP emr_covariance(SEXP _exprs, SEXP _breaks, SEXP _include_lowest, SEXP _right
                 for (int j = 0; j < (int)num_cov_exprs; ++j) {
                     uint64_t idx = ibin + totalbins * i + totalbins * num_cov_exprs * j;
 
-                    stat[N][idx] = avg_x[ibin][i][j].n;
+                    const PairStat &pair_stat = pair_stats[ibin][min(i, j)][max(i, j)];
+
+                    stat[N][idx] = pair_stat.n;
 
                     if (stat[N][idx]) {
-                        double e_x = avg_x[ibin][i][j].avg();
-                        double e_y = avg_x[ibin][j][i].avg();
-                        double e_xx = avg_xx[ibin][i][j].avg();
-                        double e_yy = avg_xx[ibin][j][i].avg();
-                        double e_xy = avg_xy[ibin][i][j].avg();
-                        double cov_xx = e_xx - e_x * e_x;
-                        double cov_yy = e_yy - e_y * e_y;
+                        double cov_xx = pair_stat.sum_xx / pair_stat.n;
+                        double cov_yy = pair_stat.sum_yy / pair_stat.n;
 
-                        stat[AVG][idx] = e_x;
-                        stat[VAR][idx] = cov_xx;
-                        stat[COV][idx] = e_xy - e_x * e_y;
+                        stat[AVG][idx] = (i <= j ? pair_stat.sum_x : pair_stat.sum_y) / pair_stat.n;
+                        stat[VAR][idx] = i <= j ? cov_xx : cov_yy;
+                        stat[COV][idx] = pair_stat.sum_xy / pair_stat.n;
                         stat[COR][idx] = stat[COV][idx] / sqrt(cov_xx * cov_yy);
                     } else {
                         stat[AVG][idx] = numeric_limits<double>::quiet_NaN();

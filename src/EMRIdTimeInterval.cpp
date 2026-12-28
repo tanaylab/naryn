@@ -26,6 +26,9 @@ void EMRIdTimeIntervals::sort_and_unify_overlaps(unsigned stime, unsigned etime)
         ++iinterv;
     }
 
+    if (empty())
+        return;
+
     sort(begin(), end());
 
     uint64_t cur_idx = 0;

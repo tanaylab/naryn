@@ -19,16 +19,15 @@ struct IntervalSummary {
 	double total;
 	double minval;
 	double maxval;
-	double mean_square_sum;
+	// running mean and sum of squared differences from it (Welford's algorithm): unlike sum(x^2) they
+	// do not lose precision when the mean is much larger than the standard deviation
+	double running_mean;
+	double square_diff_sum;
 
 	double get_mean() const { return total / num_non_nan_bins; }
 
-	double get_stdev() const {
-		double mean = get_mean();
-		// we are calaculating unbiased standard deviation:
-		// sqrt(sum((x-mean)^2) / (N-1)) = sqrt(sum(x^2)/(N-1) - N*(mean^2)/(N-1))
-		return sqrt(mean_square_sum / (num_non_nan_bins - 1) - (mean * mean) * (num_non_nan_bins / (num_non_nan_bins - 1)));
-	}
+	// unbiased standard deviation
+	double get_stdev() const { return sqrt(square_diff_sum / (num_non_nan_bins - 1)); }
 
 	void update(double v) {
 		++num_bins;
@@ -37,17 +36,11 @@ struct IntervalSummary {
 			total += v;
 			minval = min(minval, v);
 			maxval = max(maxval, v);
-			mean_square_sum += v * v;
-		}
-	}
 
-	void merge(const IntervalSummary &obj) {
-		num_bins += obj.num_bins;
-		num_non_nan_bins += obj.num_non_nan_bins;
-		total += obj.total;
-		minval = min(minval, obj.minval);
-		maxval = max(maxval, obj.maxval);
-		mean_square_sum += obj.mean_square_sum;
+			double diff = v - running_mean;
+			running_mean += diff / num_non_nan_bins;
+			square_diff_sum += diff * (v - running_mean);
+		}
 	}
 
 	IntervalSummary() :
@@ -56,7 +49,8 @@ struct IntervalSummary {
 		total(0),
 		minval(numeric_limits<double>::max()),
 		maxval(-numeric_limits<double>::max()),
-		mean_square_sum(0) {}
+		running_mean(0),
+		square_diff_sum(0) {}
 };
 
 enum IntervalSummaryCols { TOTAL_BINS, TOTAL_NAN_BINS, MIN, MAX, SUM, MEAN, STDEV, NUM_COLS };

@@ -450,11 +450,11 @@ void NRTrackExprScanner::kid_main_loop(vector<unsigned> &ids_subset)
                             m_track_exprs[iexpr].c_str(), Rf_length(m_eval_bufs[iexpr]), m_eval_buf_limit);
                 if (Rf_isReal(m_eval_bufs[iexpr])) {
                     if (m_valtype != REAL_T)
-                        verror("Expression \"%s\" does not produce a numeric result.", m_track_exprs[iexpr].c_str());
+                        verror("Expression \"%s\" does not produce a logical result.", m_track_exprs[iexpr].c_str());
                     m_eval_doubles[iexpr] = REAL(m_eval_bufs[iexpr]);
                 } else if (Rf_isLogical(m_eval_bufs[iexpr])) {
                     if (m_valtype != LOGICAL_T)
-                        verror("Expression \"%s\" does not produce a logical result.", m_track_exprs[iexpr].c_str());
+                        verror("Expression \"%s\" does not produce a numeric result.", m_track_exprs[iexpr].c_str());
                     m_eval_ints[iexpr] = LOGICAL(m_eval_bufs[iexpr]);
                 } else
                     verror("Evaluation of expression \"%s\" produces a vector of unsupported type %s",
@@ -512,27 +512,6 @@ void NRTrackExprScanner::create_expr_iterator(SEXP rtrack_exprs, SEXP rstime, SE
     create_expr_iterator(&m_itr, iterator_policy, convert_rkeepref(rkeepref), m_expr_vars, m_track_exprs, stime, etime, is_implicit_scope, filter, call_begin);
 }
 
-// add a filter based on the logical track values:
-// call the R function .create_logical_track_filter("logical_track", filter = filter)
-SEXP NRTrackExprScanner::create_logical_track_filter(SEXP riterator, SEXP filter) const {
-    SEXP e;
-
-    if (filter == R_NilValue){
-        PROTECT(e = Rf_lang2(Rf_install(".create_logical_track_filter"), riterator));
-    } else {
-        PROTECT(e = Rf_lang3(Rf_install(".create_logical_track_filter"), riterator, filter));
-    }
-
-    SEXP res = R_tryEval(e, g_naryn->env(), NULL);
-    UNPROTECT(1);
-
-    PROTECT(e = Rf_lang2(Rf_install(".emr_filter"), e));
-    res = R_tryEval(e, g_naryn->env(), NULL);
-    UNPROTECT(1);
-
-    return (res);
-}
-
 void NRTrackExprScanner::create_expr_iterator(IteratorWithFilter *itr, SEXP riterator, bool keepref, const NRTrackExpressionVars &vars,
                                               const vector<string> &track_exprs, unsigned stime, unsigned etime, bool is_implicit_scope, SEXP filter, bool call_begin)
 {
@@ -551,14 +530,12 @@ void NRTrackExprScanner::create_expr_iterator(IteratorWithFilter *itr, SEXP rite
     } else if (Rf_isString(riterator) && Rf_length(riterator) == 1 && g_db->logical_track(CHAR(Rf_asChar(riterator)))) { // iterator == logical track
         const EMRLogicalTrack *logical_track  =
             g_db->logical_track(CHAR(Rf_asChar(riterator)));        
-        expr_itr = new EMRTrackIterator(g_db->track(logical_track->source.c_str()), keepref, stime, etime);
-        
-        if (logical_track->has_values()){
-            filter = create_logical_track_filter(riterator, filter);
-        }
+        expr_itr = new EMRTrackIterator(g_db->logical_track_source(CHAR(Rf_asChar(riterator))), keepref, stime, etime,
+                                        logical_track->record_values());
     } else if (Rf_isNull(riterator)) {
         string track_name, var_name;
         EMRTrack *track = NULL;
+        unordered_set<double> iterator_vals; // values of the logical track that the iterator goes by, empty = all the records
 
         for (unsigned ivar = 0; ivar < vars.get_num_track_vars(); ++ivar) {
 			if (track_name.empty()) {
@@ -572,24 +549,18 @@ void NRTrackExprScanner::create_expr_iterator(IteratorWithFilter *itr, SEXP rite
                     track = vars.get_track(ivar);
 
 
-                // if the virtual track is a logical track, or the vtrack source is a logical track, and 
-                // the logical track has values (filtering a physical track) - we need to add those values as a filter
-                string logical_track_name = vars.get_logical_track_source(ivar); // test if vtrack source is a logical track 
+                // The iterator goes only by the values of the logical track, if this is one or if it is the source of the virtual track
+                string logical_track_name = vars.get_logical_track_source(ivar);
 
-                var_name = vars.get_var_name(ivar);                
-                if (g_db->logical_track(var_name)){ // vtrack is a logical track 
+                var_name = vars.get_var_name(ivar);
+                if (g_db->logical_track(var_name))
                     logical_track_name = var_name;
-                }
 
-                if (!logical_track_name.empty()){  // add a logical track filter
-                    const EMRLogicalTrack *logical_track =
-                        g_db->logical_track(logical_track_name);  
-                    if (logical_track->has_values()){
-                        SEXP ltrack_name;
-                        rprotect(ltrack_name = RSaneAllocVector(STRSXP, 1));
-                        SET_STRING_ELT(ltrack_name, 0, Rf_mkChar(logical_track_name.c_str()));
-                        filter = create_logical_track_filter(ltrack_name, filter);                        
-                    }                    
+                if (!logical_track_name.empty()) {
+                    const EMRLogicalTrack *logical_track = g_db->logical_track(logical_track_name);
+                    if (!logical_track)
+                        verror("Logical track %s does not exist", logical_track_name.c_str());
+                    iterator_vals = logical_track->record_values();
                 }
             } else if (track_name != vars.get_track_name(ivar)) {
                 if (m_track_exprs.size() == 1)
@@ -606,7 +577,7 @@ void NRTrackExprScanner::create_expr_iterator(IteratorWithFilter *itr, SEXP rite
                 verror("Unable to implicitly set iterator policy: track expressions do not contain any tracks");
         }
 
-        expr_itr = new EMRTrackIterator(track, keepref, stime, etime);
+        expr_itr = new EMRTrackIterator(track, keepref, stime, etime, std::move(iterator_vals));
     } else {
         bool success = false;
         EMRPoints points;

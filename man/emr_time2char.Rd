@@ -14,7 +14,7 @@ emr_char2time(char)
 
 \item{show_hour}{Logical value indicating whether to include the hour in the output. Default is FALSE.}
 
-\item{char}{A character string to be converted to EMR time.}
+\item{char}{A vector of character strings to be converted to EMR time. Each of them may come with or without the hour. The time zone of the session is not used.}
 }
 \value{
 A character string representing the converted time value.

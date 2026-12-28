@@ -76,6 +76,7 @@ protected:
 
 	virtual bool begin(Iterator &itr);
 	virtual bool next(Iterator &itr);
+    virtual double val(const Iterator &itr) const { return m_recs[itr.m_rec_idx].v(); }
     virtual bool next(Iterator &itr, const EMRPoint &jumpto);
 };
 
@@ -347,7 +348,7 @@ void EMRTrackDense<T>::ids(vector<unsigned> &ids,
             unsigned n = num_recs(dataidx);
             for (unsigned irec = m_data[dataidx]; irec < m_data[dataidx] + n;
                  ++irec) {
-                if (vals2compare.find(m_recs[irec].val) != vals2compare.end()){
+                if (vals2compare.find((float)m_recs[irec].val) != vals2compare.end()){
                     add_id = true;
                     break;
                 }

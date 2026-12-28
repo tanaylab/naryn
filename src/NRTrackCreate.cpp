@@ -39,7 +39,6 @@ SEXP emr_track_create(SEXP _track, SEXP _db_id, SEXP _categorical, SEXP _expr, S
 
         string db_id = { CHAR(Rf_asChar(_db_id)) };
         bool toverride = Rf_asLogical(_override);
-        bool has_overlap = false;
 
         auto pos = std::find(g_db->rootdirs().begin(), g_db->rootdirs().end(), CHAR(Rf_asChar(_db_id)));
 
@@ -49,40 +48,8 @@ SEXP emr_track_create(SEXP _track, SEXP _db_id, SEXP _categorical, SEXP _expr, S
 
         string trackname = { CHAR(Rf_asChar(_track)) };
 
-        // Rewriting a track in its own db needs override, same as shadowing one from another
-        // db. The write below is staged and renamed into place, so an in-place rewrite never
-        // leaves readers with a missing or half-written track - callers no longer have to
-        // emr_track.rm() first and expose that window themselves.
-        if (g_db->track(trackname) && (g_db->track_info(trackname)->db_id == db_id) && !toverride){
-            verror("Track %s already exists, see override argument", trackname.c_str());
-        }
+        g_db->check_track_write(trackname, db_id, toverride);
 
-        // User must explicitly pass an overriding argument
-        if (g_db->track(trackname) && (g_db->track_info(trackname)->db_id != db_id) && !toverride){
-            verror("Track %s already exists in db %s, see override argument", trackname.c_str(), g_db->track_info(trackname)->db_id.c_str());
-        }
-        
-        //Override was passed and a track to override was found
-        if (g_db->track(trackname) && (g_db->track_info(trackname)->db_id != db_id) && toverride){
-            int curr_db_idx = g_db->get_db_idx(g_db->track_info(trackname)->db_id);
-            int req_db_idx = g_db->get_db_idx(db_id);
-
-            //Do not allowe writing a track with the same name to a db dir
-            //With lower priority. This will only confuse the user.
-            if (curr_db_idx > req_db_idx) {
-                verror("Can not write track to %s the same track already exists in %s. This kind of write has no effect.", db_id.c_str(), g_db->track_info(trackname)->db_id.c_str());
-            }
-
-            has_overlap = true;
-        }
-        //can not override patients.dob
-        if (g_db->track(trackname) && (strcmp(trackname.c_str(), g_db->dob_trackname()) == 0) && (g_db->get_db_idx(db_id) != 0)) {
-            verror("Can not override %s track", g_db->dob_trackname());
-        }
-            
-        EMRDb::check_track_name(trackname);
-
-        string track_filename = db_id + string("/") + trackname + EMRDb::TRACK_FILE_EXT;
         bool categorical = Rf_asLogical(_categorical);
 		NRTrackExprScanner scanner;
         EMRTrackData<float> data;
@@ -92,25 +59,7 @@ SEXP emr_track_create(SEXP _track, SEXP _db_id, SEXP _categorical, SEXP _expr, S
 			g_naryn->verify_max_data_size(data.data.size(), "Result");
 		}
 
-        // Rewriting in place really writes this file, unlike shadowing a track from another db,
-        // so honour "read-only" the way emr_track.rm/mv/addto do. Nothing below would stop it:
-        // read-only is a mode on the track file, and rename(2) does not consult the target's
-        // mode, only the directory's.
-        if (access(track_filename.c_str(), F_OK) == 0 && access(track_filename.c_str(), W_OK) != 0)
-            verror("Cannot override track %s: it is read-only.", trackname.c_str());
-
-        // Staged and renamed into place, so a concurrent reader sees either the complete previous
-        // track or the complete new one - never a partial or absent file.
-        FileUtils::atomic_write(track_filename.c_str(), [&](const char *path) {
-            EMRTrack::serialize(path, categorical ? EMRTrack::IS_CATEGORICAL : 0, data);
-        });
-
-        if (has_overlap) {
-            g_db->unload_track(trackname.c_str(), true, true);
-        }
-
-        g_db->load_track(trackname.c_str(), db_id);
-
+        g_db->write_track(trackname, db_id, categorical, data, toverride);
 	} catch (TGLException &e) {
 		rerror("%s", e.msg());
     } catch (const bad_alloc &e) {

@@ -96,6 +96,18 @@ const EMRTrack::FuncInfo EMRTrack::FUNC_INFOS[EMRTrack::NUM_FUNCS] = {
     { "dt2.latest",           true,       true,         false }
 };
 
+bool EMRTrack::is_categorical(const char *filename)
+{
+    int header[4]; // signature, track type, data type, flags
+    BufferedFile bf;
+
+    if (bf.open(filename, "r"))
+        verror("Opening file %s: %s", filename, strerror(errno));
+    if (bf.read(header, sizeof(header)) != sizeof(header) || header[0] != SIGNATURE)
+        TGLError<EMRTrack>(BAD_FORMAT, "Invalid format of track file %s", filename);
+    return header[3] & IS_CATEGORICAL;
+}
+
 EMRTrack *EMRTrack::unserialize(const char *name, const char *filename)
 {
     int fd = -1;
@@ -162,7 +174,7 @@ EMRTrack *EMRTrack::unserialize(const char *name, const char *filename)
         if (!track)
             TGLError<EMRTrack>(BAD_FORMAT, "Invalid format of a track %s (5)", name);
 
-        track->m_timestamp = get_file_mtime(sb);
+        track->m_stamp = FileStamp(sb);
     	return track;
     }
     catch (...) {
@@ -176,10 +188,17 @@ EMRTrack *EMRTrack::unserialize(const char *name, const char *filename)
     return NULL;
 }
 
+// The attributes file of a track is a list of names and values. Versions before 2.7.6 cannot read an
+// empty value: they fail on the file. An attribute with an empty value is hence stored after all the
+// others, with this character before its name and a value that is not empty. The older versions stop
+// reading at this character (char is signed there, and they take it for the end of the file), so they
+// miss these attributes, and nothing else. Names are in ASCII and never start with it.
+static const char EMPTY_VAL_PREFIX = '\xff';
+
 EMRTrack::TrackAttrs EMRTrack::load_attrs(const char *, const char *filename)
 {
 	BufferedFile bfile;
-	int c;
+	char c;
 	int idx = 0;
 	string name;
 	string val;
@@ -191,16 +210,21 @@ EMRTrack::TrackAttrs EMRTrack::load_attrs(const char *, const char *filename)
 		TGLError<EMRTrack>(FILE_ERROR, "Failed to read attributes file %s: %s", filename, strerror(errno));
 	}
 
-	while ((c = bfile.getc()) >= 0) {
+	while (bfile.read(&c, 1)) {
 		if (c) {
 			if (idx) 
-				val.push_back((char)c);
+				val.push_back(c);
 			else
-				name.push_back((char)c);
+				name.push_back(c);
 		} else {
 			if (idx) {
 				if (name.empty() || val.empty())
 					TGLError<EMRTrack>(BAD_FORMAT, "Invalid format of attributes file %s (1)", filename); 
+
+				if (name[0] == EMPTY_VAL_PREFIX) {
+					name.erase(0, 1);
+					val.clear();
+				}
 
 				if (attrs.find(name) != attrs.end()) // duplicated attributes
 					TGLError<EMRTrack>(BAD_FORMAT, "Invalid format of attributes file %s (2)", filename); 
@@ -245,6 +269,13 @@ void EMRTrack::save_attrs(const char *track, const char *filename, const TrackAt
 		if (!iattr->second.empty())  {
 			bfile.write(iattr->first.c_str(), iattr->first.length() + 1);
 			bfile.write(iattr->second.c_str(), iattr->second.length() + 1);
+		}
+	}
+	for (TrackAttrs::const_iterator iattr = attrs.begin(); iattr != attrs.end(); ++iattr) {
+		if (iattr->second.empty())  {
+			bfile.write(&EMPTY_VAL_PREFIX, 1);
+			bfile.write(iattr->first.c_str(), iattr->first.length() + 1);
+			bfile.write("-", 2);
 		}
 	}
 

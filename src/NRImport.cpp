@@ -1,3 +1,4 @@
+#include <limits>
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -20,28 +21,22 @@ SEXP emr_import(SEXP _track, SEXP _db_id, SEXP _categorical, SEXP _src, SEXP _ad
 
         bool do_add = Rf_asLogical(_add);
         string trackname = { CHAR(Rf_asChar(_track)) };
-        string track_filename;
         bool is_patients_dob = trackname == string(g_db->dob_trackname());
         bool patients_dob_exists;
         bool categorical;
-        bool has_overlap = false;
         bool toverride = Rf_asLogical(_override);
         bool remove_unknown = Rf_asLogical(_remove_unknown);
         string db_id;
         EMRTrackData<float> data;
         
         if (do_add) {
-            EMRTrack *track = g_db->track(trackname);
             const EMRDb::TrackInfo *track_info = g_db->track_info(trackname);
 
-            if (!track){
+            if (!track_info){
                 verror("Track %s not found", trackname.c_str());
             }
 
-            track_filename = track_info->filename;
-            categorical = track->is_categorical();
-            db_id = track_info->db_id;            
-            track->data_recs(data);
+            db_id = track_info->db_id;
         } else {
             
             if (!Rf_isLogical(_categorical) || Rf_length(_categorical) != 1 || Rf_asLogical(_categorical) == NA_LOGICAL)
@@ -57,46 +52,7 @@ SEXP emr_import(SEXP _track, SEXP _db_id, SEXP _categorical, SEXP _src, SEXP _ad
                 verror("%s directory is not set", db_id.c_str());
             }
 
-            // Rewriting a track in its own db needs override, same as shadowing one from
-            // another db. The write below is staged and renamed into place, so an in-place
-            // rewrite never leaves readers with a missing or half-written track - callers no
-            // longer have to emr_track.rm() first and expose that window themselves.
-            if (g_db->track(trackname) && (g_db->track_info(trackname)->db_id == db_id) && !toverride) {
-                verror("Track %s already exists, see override argument", trackname.c_str());
-            }
-            //User must explicitly pass an overriding argument
-            if (g_db->track(trackname) && (g_db->track_info(trackname)->db_id != db_id) && !toverride) {
-                verror("Track %s already exists in db %s, see override argument", trackname.c_str(), g_db->track_info(trackname)->db_id.c_str());
-            }
-                
-            //Override was passed and a track to override was found
-            if (g_db->track(trackname) && (g_db->track_info(trackname)->db_id != db_id) && toverride) {
-
-                int curr_db_idx = g_db->get_db_idx(g_db->track_info(trackname)->db_id);
-                int req_db_idx = g_db->get_db_idx(db_id);
-
-                //Do not allow writing a track with the same name to a db dir
-                //With lower priority. This will only confuse the user.
-                if (curr_db_idx > req_db_idx) {
-                    verror("Can not write track to %s the same track already exists in %s. This kind of write has no effect.", db_id.c_str(), g_db->track_info(trackname)->db_id.c_str());
-                }
-
-                has_overlap = true;
-            }
-
-            //can not override patients.dob
-            if (g_db->track(trackname) && (strcmp(trackname.c_str(), g_db->dob_trackname()) == 0) && (g_db->get_db_idx(db_id) != 0)) {
-                verror("Can not override %s track", g_db->dob_trackname());
-            }
-                
-            EMRDb::check_track_name(trackname);
-
-            track_filename = db_id + string("/") + trackname + EMRDb::TRACK_FILE_EXT;
-
-            // A stray file with no track registered for it: still refuse to clobber it silently,
-            // but override is an explicit "rewrite this track", so let it through.
-            if (!toverride && access(track_filename.c_str(), F_OK) != -1)
-                verror("File %s already exists", track_filename.c_str());
+            g_db->check_track_write(trackname, db_id, toverride);
         }
 
         if (Rf_isString(_src)) {
@@ -109,9 +65,9 @@ SEXP emr_import(SEXP _track, SEXP _db_id, SEXP _categorical, SEXP _src, SEXP _ad
             vector<string> fields;
             int lineno = 0;
             char *endptr;
-            int id;
-            int hour;
-            int ref;
+            long id;
+            long hour;
+            long ref;
             float val;
 
             if (bfile.open(filename, "r")){
@@ -122,7 +78,7 @@ SEXP emr_import(SEXP _track, SEXP _db_id, SEXP _categorical, SEXP _src, SEXP _ad
                 lineno += split_line_by_space_chars(bfile, fields, NRPoint::NUM_PVAL_COLS);
 
                 if (fields.size() != NRPoint::NUM_PVAL_COLS) {
-                    if (bfile.eof())
+                    if (bfile.eof() && fields.empty())
                         break;
 
                     if (bfile.error())
@@ -135,11 +91,11 @@ SEXP emr_import(SEXP _track, SEXP _db_id, SEXP _categorical, SEXP _src, SEXP _ad
                 }
 
                 id = strtol(fields[NRPoint::ID].c_str(), &endptr, 10);
-                if (*endptr || id < 0){
+                if (*endptr || id < 0 || id > numeric_limits<int>::max()){
                     verror("%s, line %d: invalid id", filename, lineno);
                 }
                 hour = strtol(fields[NRPoint::TIME].c_str(), &endptr, 10);
-                if (*endptr || hour < 0 || (EMRTimeStamp::Hour)hour > EMRTimeStamp::MAX_HOUR){
+                if (*endptr || hour < 0 || hour > (long)EMRTimeStamp::MAX_HOUR){
                     verror("%s, line %d: invalid time", filename, lineno);
                 }
 
@@ -161,6 +117,27 @@ SEXP emr_import(SEXP _track, SEXP _db_id, SEXP _categorical, SEXP _src, SEXP _ad
             NRPoint::convert_rpoints_vals(_src, data, "'src': ");
         }
 
+        unique_ptr<EMRDb::WriterLocks> locks;
+
+        if (do_add) {
+            // The track stays locked until it is written: otherwise the records that another session
+            // adds in the meantime are lost.
+            locks = g_db->lock_tracks({db_id}, false, false);
+
+            const EMRDb::TrackInfo *track_info = g_db->track_info(trackname);
+
+            if (!track_info || track_info->db_id != db_id)
+                verror("Track %s not found", trackname.c_str());
+
+            // from the file, as the timestamp of the track in memory may miss a recent change
+            unique_ptr<EMRTrack> track(EMRTrack::unserialize(trackname.c_str(), track_info->filename.c_str()));
+            EMRTrackData<float> track_data;
+
+            categorical = track->is_categorical();
+            track->data_recs(track_data);
+            data.data.insert(data.data.begin(), track_data.data.begin(), track_data.data.end());
+        }
+
         // deal with patients.dob unknown ids
         patients_dob_exists = g_db->track_name_exists(g_db->dob_trackname(), db_id);
 
@@ -179,25 +156,7 @@ SEXP emr_import(SEXP _track, SEXP _db_id, SEXP _categorical, SEXP _src, SEXP _ad
         }
 
 
-        // Rewriting in place really writes this file, unlike shadowing a track from another db,
-        // so honour "read-only" the way emr_track.rm/mv/addto do. Nothing below would stop it:
-        // read-only is a mode on the track file, and rename(2) does not consult the target's
-        // mode, only the directory's.
-        if (access(track_filename.c_str(), F_OK) == 0 && access(track_filename.c_str(), W_OK) != 0)
-            verror("Cannot override track %s: it is read-only.", trackname.c_str());
-
-        // Staged and renamed into place, so a concurrent reader sees either the complete previous
-        // track or the complete new one - never a partial or absent file. The unlink that used to
-        // precede the move reopened exactly that window, and is not needed: rename replaces the
-        // target by itself.
-        FileUtils::atomic_write(track_filename.c_str(), [&](const char *path) {
-            EMRTrack::serialize(path, categorical ? EMRTrack::IS_CATEGORICAL : 0, data);
-        });
-
-        if (has_overlap){
-            g_db->unload_track(trackname.c_str(), true, true);
-        }
-        g_db->load_track(trackname.c_str(), db_id);
+        g_db->write_track(trackname, db_id, categorical, data, do_add || toverride);
         } catch (TGLException &e) {
         rerror("%s", e.msg());
     } catch (const bad_alloc &e) {

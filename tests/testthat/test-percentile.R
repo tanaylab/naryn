@@ -44,3 +44,10 @@ test_that("emr_track.percentile works lower=FALSE", {
 test_that("emr_track.percentile fails on categorical tracks", {
     expect_error(emr_track.percentile("ph1", 15))
 })
+
+test_that("emr_track.percentile works with integer values", {
+    vals <- c(NA, 26, 500, 900)
+    expect_equal(emr_track.percentile("track1", as.integer(vals), lower = TRUE), emr_track.percentile("track1", vals, lower = TRUE))
+    expect_equal(emr_track.percentile("track1", as.integer(vals), lower = FALSE), emr_track.percentile("track1", vals, lower = FALSE))
+    expect_equal(is.nan(emr_track.percentile("track1", as.integer(vals))), c(TRUE, FALSE, FALSE, FALSE))
+})

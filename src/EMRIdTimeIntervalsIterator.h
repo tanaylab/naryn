@@ -93,27 +93,20 @@ inline bool EMRIdTimeIntervalsIterator::next()
 
 inline bool EMRIdTimeIntervalsIterator::next(const EMRPoint &jumpto)
 {
-    unsigned id = jumpto.id;
+    EMRTimeStamp::Hour hour = jumpto.timestamp.hour();
 
-    if (g_db->is_in_subset(jumpto.id)) {
-        EMRTimeStamp::Hour hour = jumpto.timestamp.hour();
-
-        if (m_iinterv->do_overlap(jumpto.id, hour)) {
-            m_point.init(id, hour, m_keepref ? 0 : EMRTimeStamp::NA_REFCOUNT);
-            return true;
-        }
-
+    if (!m_iinterv->do_overlap(jumpto.id, hour)) {
         m_iinterv = m_intervs.lower_bound(jumpto.id, hour);
-        
+
         if (m_iinterv == m_intervs.end()) {
             m_isend = true;
             return false;
         }
+    }
 
-        if (m_iinterv->do_overlap(jumpto.id, hour)) {
-            m_point.init(jumpto.id, hour, m_keepref ? 0 : EMRTimeStamp::NA_REFCOUNT);
-            return true;
-        }
+    if (g_db->is_in_subset(jumpto.id) && m_iinterv->do_overlap(jumpto.id, hour)) {
+        m_point.init(jumpto.id, hour, m_keepref ? 0 : EMRTimeStamp::NA_REFCOUNT);
+        return true;
     }
 
     for (++m_iinterv; m_iinterv != m_intervs.end(); ++m_iinterv) {

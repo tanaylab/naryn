@@ -89,7 +89,7 @@
 #' @keywords ~db ~data ~database
 #' @export emr_db.connect
 emr_db.connect <- function(db_dirs = NULL, load_on_demand = NULL, do_reload = FALSE) {
-    if (is.null(db_dirs)) {
+    if (length(db_dirs) == 0) {
         stop("Usage: emr_db.connect(db_dirs, load_on_demand = NULL, do_reload = FALSE)", call. = FALSE)
     }
 
@@ -113,17 +113,6 @@ emr_db.connect <- function(db_dirs = NULL, load_on_demand = NULL, do_reload = FA
         }
     }
 
-    # We set the groot to be the first
-    # directory in the vector
-    assign("EMR_GROOT", db_dirs[1], envir = .naryn)
-
-    # We set the uroot to be the last
-    if (length(db_dirs) > 1) {
-        assign("EMR_UROOT", utils::tail(db_dirs, n = 1), envir = .naryn)
-    }
-
-    assign("EMR_ROOTS", db_dirs, envir = .naryn)
-
     if (is.null(load_on_demand)) {
         load_on_demand <- !logical(length(db_dirs))
     }
@@ -135,16 +124,31 @@ emr_db.connect <- function(db_dirs = NULL, load_on_demand = NULL, do_reload = FA
             .emr_call("emr_dbinit", db_dirs, load_on_demand, do_reload, .emr_env(), silent = TRUE)
             success <- TRUE
         },
-        finally = {
-            if (!success) {
-                remove("EMR_GROOT", envir = .naryn)
-                remove("EMR_UROOT", envir = .naryn)
-                remove("EMR_ROOTS", envir = .naryn)
-            }
-        }
+        finally = if (!success) close_db()
     )
 
+    # We set the groot to be the first
+    # directory in the vector
+    assign("EMR_GROOT", db_dirs[1], envir = .naryn)
+
+    # We set the uroot to be the last. A single db has no uroot
+    assign("EMR_UROOT", if (length(db_dirs) > 1) utils::tail(db_dirs, n = 1), envir = .naryn)
+
+    assign("EMR_ROOTS", db_dirs, envir = .naryn)
+
     emr_entries.reload(db_dirs)
+}
+
+# After an error no db is connected. While a query is running the db is not unloaded: the query uses it, and
+# the session stays connected
+close_db <- function() {
+    tryCatch(
+        {
+            emr_db.unload()
+            .naryn$EMR_GROOT <- .naryn$EMR_UROOT <- .naryn$EMR_ROOTS <- NULL
+        },
+        error = function(e) NULL
+    )
 }
 
 #' @export emr_db.init
@@ -231,15 +235,10 @@ emr_db.reload <- function() {
     success <- FALSE
     tryCatch(
         {
-            .emr_call("emr_dbreload", silent = TRUE)
+            .emr_call("emr_dbreload", .emr_env(), silent = TRUE)
             success <- TRUE
         },
-        finally = {
-            if (!success) {
-                remove("EMR_GROOT", envir = .naryn)
-                remove("EMR_UROOT", envir = .naryn)
-            }
-        }
+        finally = if (!success) close_db()
     )
 
     purrr::walk(emr_db.ls(), emr_entries.reload)

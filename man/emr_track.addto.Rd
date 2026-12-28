@@ -37,7 +37,8 @@ optional.
 
 Adding to a logical track adds the values to the underlying physical
 track, and is allowed only if all the values are within the logical
-track allowed values and only from a data frame \code{src}. Note that
+track allowed values (a logical track without values allows all of them) and
+only from a data frame \code{src}. Note that
 this might affect other logical tracks pointing to the same physical
 track and therefore requires confirmation from the user unless
 \code{force=TRUE}.

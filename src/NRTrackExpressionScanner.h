@@ -129,7 +129,6 @@ private:
 	void create_expr_iterator(IteratorWithFilter *itr, SEXP riterator, bool keepref, const NRTrackExpressionVars &vars, const vector<string> &track_exprs,
                               unsigned stime, unsigned etime, bool is_implicit_scope, SEXP filter, bool call_begin = true);
     
-    SEXP create_logical_track_filter(SEXP riterator, SEXP filter) const;
 };
 
 
@@ -242,7 +241,7 @@ inline bool NRTrackExprScanner::eval_next()
                     if (m_valtype != REAL_T) {
                         SEXP env = R_getVar(Rf_install(".GlobalEnv"), g_naryn->env(), (Rboolean)TRUE);
                         Rf_defineVar(Rf_install("EMR_ERROR_EXPR"), m_eval_bufs[iexpr], env);
-                        verror("Expression \"%s\" does not produce a numeric result.\n"
+                        verror("Expression \"%s\" does not produce a logical result.\n"
                                 "The result of the last expression evaluation was saved in EMR_ERROR_EXPR variable.", m_track_exprs[iexpr].c_str());
                     }
                     m_eval_doubles[iexpr] = REAL(m_eval_bufs[iexpr]);
@@ -250,7 +249,7 @@ inline bool NRTrackExprScanner::eval_next()
                     if (m_valtype != LOGICAL_T) {
                         SEXP env = R_getVar(Rf_install(".GlobalEnv"), g_naryn->env(), (Rboolean)TRUE);
                         Rf_defineVar(Rf_install("EMR_ERROR_EXPR"), m_eval_bufs[iexpr], env);
-                        verror("Expression \"%s\" does not produce a logical result.\n"
+                        verror("Expression \"%s\" does not produce a numeric result.\n"
                                 "The result of the last expression evaluation was saved in EMR_ERROR_EXPR variable.", m_track_exprs[iexpr].c_str());
                     }
                     m_eval_ints[iexpr] = LOGICAL(m_eval_bufs[iexpr]);
